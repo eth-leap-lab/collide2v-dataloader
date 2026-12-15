@@ -1,0 +1,92 @@
+# Dataloader for COLLIDE-2V
+
+This repo provides `collide2v`, a small Python package to select, mix and stream events from the
+[COLLIDE-2V](https://huggingface.co/datasets/fastmachinelearning/collide-2v) dataset.
+
+- **Discover** the processes, collections and variables in the dataset.
+- **Select** events by exact counts per process, or a total split flat, by cross section or by
+  custom weights. Every prefix of the output has the requested mix.
+- **Choose columns** by collection (e.g. `L1T_PUPPIPart`), optionally keeping only the first N
+  objects per event.
+- **Stream** the result: you get a lazy [Polars](https://pola.rs) query, so you can collect it in
+  memory, iterate over batches or write it to disk. Only the files, row groups and columns you
+  need are read.
+- **Reproduce** a selection: the same arguments and seed give the same events in the same order.
+- **Pin** the dataset version (default `collide2v_v2.0`).
+
+## Install
+
+Needs Python ≥ 3.11; the only dependency is `polars>=2.2`. Reading the data needs the CERN EOS
+mount and read access to the `foundational-model-dataset` project.
+
+For now the package is on TestPyPI only:
+
+```bash
+pip install --pre --index-url https://test.pypi.org/simple/ \
+    --extra-index-url https://pypi.org/simple/ collide2v              # or "collide2v[notebooks]"
+pip install -e ".[notebooks]"                                         # from a clone
+```
+
+The `notebooks` extra adds JupyterLab and numpy for the tutorial.
+
+## Quickstart
+
+```python
+import collide2v
+import polars as pl
+
+collide2v.list_processes()      # process | n_available | n_files | xsec_pb
+collide2v.list_collections()    # collection | views | variables
+
+lf = collide2v.scan(
+    n_events=10_000,
+    mix="flat",                                    # or {"minbias": 3, "HH_4b": 1, ...}
+    processes=["minbias", "ggHbb", "HH_4b"],
+    collections=["L1T_PUPPIPart", "L1T_JetPuppiAK4"],
+    max_entries_per_event=128,                     # or {"L1T_PUPPIPart": 128, "L1T_JetPuppiAK4": 8}
+    seed=1,
+)
+
+df = lf.collect()                                  # in memory
+for batch in lf.collect_batches(chunk_size=1000):  # streamed
+    ...
+lf.sink_parquet("subset.parquet")                  # one local file
+lf.sink_parquet(                                   # sharded, bounded memory
+    pl.PartitionBy("out/", max_rows_per_file=1000), row_group_size=500, mkdir=True
+)
+```
+
+All arguments are described in `help(collide2v.scan)`.
+[`notebooks/tutorial.ipynb`](notebooks/tutorial.ipynb) shows more usage: train/test splits,
+padding to fixed-size arrays and custom object selections.
+
+## Data access
+
+- `source="eos"` (default) reads
+  `/eos/project/f/foundational-model-dataset/samples/production_final`.
+- `source="hf"` will read `hf://datasets/fastmachinelearning/collide-2v`. It is not available
+  yet and raises an error.
+
+## Caveats
+
+- **Dataset versions.** The default is `collide2v_v2.0`.
+  Six processes exist only in v1.0 so far (`ttW_incl`, `ttZ_incl`, `upsilon_to_leptons`,
+  `QCD_HT50tobb`, `VVV_incl`, `tri_gamma`); pass `dataset_version="collide2v_v1.0"` to use them.
+- **Cross sections are work in progress and in part wrong.** They are a proof of principle, not
+  for physics results, taken from the
+  [COLLIDE sample page](https://bmaier.web.cern.ch/bmaier/collide/index.html). `mix="xsec"`
+  warns, and skips processes without a cross section.
+- **Truncation and `ConstituentsIdx`.** Truncating a particle collection with
+  `max_entries_per_event` invalidates jet `ConstituentsIdx` entries ≥ N, because they point to
+  dropped particles. `fUniqueID`-based `Constituents` stay valid.
+- **`Event_Number` is not unique.** It repeats across files of the same process, so do not use it
+  to identify or deduplicate events.
+
+## Development
+
+```bash
+uv sync --all-extras
+uv run pre-commit install
+# rebuild the manifest after the data changes:
+uv run scripts/build_manifest.py /eos/project/f/foundational-model-dataset/samples/production_final
+```
