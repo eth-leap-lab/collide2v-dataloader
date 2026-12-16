@@ -144,7 +144,11 @@ def scan(
     seed = _whole(seed, "seed")
     man = _manifest(source, dataset_version)
     want = _resolve_counts(
-        list_processes(source, dataset_version), counts, n_events, mix, processes
+        list_processes(dataset_version=dataset_version, source=source),
+        counts,
+        n_events,
+        mix,
+        processes,
     )
     schema = _schema(source, dataset_version)
     exprs = _select_exprs(schema, collections, max_entries_per_event)
@@ -153,16 +157,16 @@ def scan(
 
 
 def list_processes(
-    source: Source = "eos", dataset_version: str = DEFAULT_DATASET_VERSION
+    *, dataset_version: str = DEFAULT_DATASET_VERSION, source: Source = "eos"
 ) -> pl.DataFrame:
     """List the processes, their available events and their cross sections.
 
     Parameters
     ----------
-    source : {"eos", "hf"}, default "eos"
-        Where the data is read from.
     dataset_version : str, default "collide2v_v2.0"
         Dataset version to list.
+    source : {"eos", "hf"}, default "eos"
+        Where the data is read from.
 
     Returns
     -------
@@ -186,7 +190,7 @@ def list_processes(
 
 
 def list_collections(
-    source: Source = "eos", dataset_version: str = DEFAULT_DATASET_VERSION
+    *, dataset_version: str = DEFAULT_DATASET_VERSION, source: Source = "eos"
 ) -> pl.DataFrame:
     """List the collections and their variables.
 
@@ -195,10 +199,10 @@ def list_collections(
 
     Parameters
     ----------
-    source : {"eos", "hf"}, default "eos"
-        Where the data is read from.
     dataset_version : str, default "collide2v_v2.0"
         Dataset version to list.
+    source : {"eos", "hf"}, default "eos"
+        Where the data is read from.
 
     Returns
     -------
