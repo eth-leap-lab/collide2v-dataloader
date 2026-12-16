@@ -35,7 +35,7 @@ The `notebooks` extra adds JupyterLab and numpy for the tutorial.
 import collide2v
 import polars as pl
 
-collide2v.list_processes()      # process | n_available | n_files | xsec_pb
+collide2v.list_processes()      # process | n_available | xsec_pb
 collide2v.list_collections()    # collection | variables
 
 lf = collide2v.scan(

@@ -181,8 +181,8 @@ def list_processes(
     Returns
     -------
     polars.DataFrame
-        One row per process, with columns ``process``, ``n_available`` (events),
-        ``n_files`` and ``xsec_pb`` (cross section in pb).
+        One row per process, with columns ``process``, ``n_available`` (events) and
+        ``xsec_pb`` (cross section in pb).
 
     Notes
     -----
@@ -192,7 +192,7 @@ def list_processes(
     return (
         _manifest(source, dataset_version)
         .group_by("process")
-        .agg(n_available=pl.col("n_events").sum(), n_files=pl.len())
+        .agg(n_available=pl.col("n_events").sum())
         .with_columns(pl.col("process").cast(pl.String))
         .join(_xsec(), on="process", how="left")
         .sort("process")
