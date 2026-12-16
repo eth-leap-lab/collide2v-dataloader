@@ -25,6 +25,7 @@ notebooks = [
 dev = [
     "pre-commit>=4.7.0",
     "pyarrow>=26.0.1",
+    "pytest>=9",
     "ruff>=0.17.7",
 ]
 
@@ -57,3 +58,7 @@ ignore = ["E501"]
 known-first-party = ["collide2v"]
 combine-as-imports = true
 force-sort-within-sections = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["eos: needs the CERN EOS mount"]
