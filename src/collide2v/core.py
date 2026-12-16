@@ -43,14 +43,13 @@ def scan(
     n_events : int, optional
         Total number of events, split over the processes according to `mix`. The
         per-process counts are rounded (largest remainder) so that they add up to
-        `n_events`.
+        `n_events`. Counts may also be floats with a whole value, e.g. ``1e3``.
     mix : {"flat", "xsec"} or dict of {str: float}, optional
         How `n_events` is split. ``"flat"`` (the default) gives equal counts.
         ``"xsec"`` makes counts proportional to the cross section; this is a proof of
         principle, since the cross sections are work in progress and in part wrong, and
         it warns. Processes without a cross section are skipped. A dict gives relative
-        weights, e.g.
-        ``{"HH_4b": 1, "minbias": 3}``, and its keys are the processes.
+        weights, e.g. ``{"HH_4b": 1, "minbias": 3}``, and its keys are the processes.
     processes : list of str, optional
         Processes to use with ``mix="flat"`` or ``mix="xsec"``. By default, all of them.
         See `list_processes`.
@@ -89,7 +88,7 @@ def scan(
         version is unknown, or more events are requested than a process has.
     TypeError
         If `processes` or `collections` is a string instead of a list, or a count is not a
-        number. Counts may be floats with a whole value, e.g. ``1e3``.
+        number.
     FileNotFoundError
         If the EOS data cannot be read.
     NotImplementedError
@@ -104,9 +103,8 @@ def scan(
     -----
     Processes are interleaved so that every prefix of the output has the target mix,
     within one event per process; the order of processes within each round of the mix is
-    random. ``lf.head(n)`` and ``lf.slice(n)`` therefore give
-    disjoint, correctly mixed parts, e.g. for a train/test split. Separate calls to
-    `scan` can overlap.
+    random. ``lf.head(n)`` and ``lf.slice(n)`` therefore give disjoint, correctly mixed
+    parts, e.g. for a train/test split. Separate calls to `scan` can overlap.
 
     Events are selected at file granularity. For each process, `seed` fixes a random
     order of its files, and events are taken in that order. A larger count gives a
@@ -135,7 +133,7 @@ def scan(
     if n_events is not None:
         n_events = _whole(n_events, "n_events", lo=1)
     if counts is not None:
-        counts = {p: _whole(n, f"counts[{p!r}]", lo=0) for p, n in dict(counts).items()}
+        counts = {p: _whole(n, f"counts[{p!r}]", lo=0) for p, n in counts.items()}
     if isinstance(max_entries_per_event, dict):
         max_entries_per_event = {
             c: _whole(k, f"max_entries_per_event[{c!r}]", lo=1)
@@ -314,18 +312,18 @@ def _resolve_counts(
     counts: dict[str, int] | None,
     n_events: int | None,
     mix: str | dict[str, float] | None,
-    procs: list[str] | None,
+    processes: list[str] | None,
 ) -> dict[str, int]:
     """Exact events per process from the sizing arguments of `scan` (largest remainder)."""
     if (counts is None) == (n_events is None):
         raise ValueError("pass exactly one of counts= or n_events=")
     avail = dict(procs_df.select("process", "n_available").iter_rows())
     if counts is not None:
-        if mix is not None or procs is not None:
+        if mix is not None or processes is not None:
             raise ValueError("counts= excludes mix= and processes=")
-        w = dict(counts)
+        w = counts
     elif isinstance(mix, dict):
-        if procs is not None:
+        if processes is not None:
             raise ValueError("mix dict keys already define processes")
         w = dict(mix)
         if bad := {p: v for p, v in w.items() if isinstance(v, bool) or not isinstance(v, Real)}:
@@ -337,7 +335,7 @@ def _resolve_counts(
                 stacklevel=3,
             )
         xs = dict(procs_df.select("process", "xsec_pb").iter_rows())
-        ps = sorted(avail) if procs is None else procs
+        ps = sorted(avail) if processes is None else processes
         w = {p: xs.get(p) if mix == "xsec" else 1.0 for p in ps}
     else:
         raise ValueError(f"unknown mix {mix!r}")
