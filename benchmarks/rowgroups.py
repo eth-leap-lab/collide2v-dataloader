@@ -43,7 +43,7 @@ def pools(process: str) -> dict[str, list[str]]:
     from collide2v.core import EOS_ROOT, _manifest
 
     files = (
-        _manifest("eos", VERSION)
+        _manifest(VERSION)
         .filter(pl.col("process") == process, pl.col("n_events") == 10_000)["path"]
         .to_list()
     )

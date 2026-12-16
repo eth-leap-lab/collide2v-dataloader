@@ -42,7 +42,6 @@ def _scan(case: dict):
         max_entries_per_event=case["max_entries"],
         seed=case["seed"],
         interleave=case["interleave"],
-        source=case["source"],
     )
 
 
@@ -88,7 +87,7 @@ def polars(case: dict) -> dict:
     """Baseline: plain `pl.scan_parquet` on the files `scan` picks for one process."""
     from collide2v.core import _manifest
 
-    files = _manifest(case["source"], "collide2v_v2.0").filter(pl.col("process") == PROCESSES[0])
+    files = _manifest("collide2v_v2.0").filter(pl.col("process") == PROCESSES[0])
     files = files.sample(fraction=1, shuffle=True, seed=case["seed"])["path"].to_list()
     # v2.0 files hold 5k or 10k events, so this many files always cover n
     lf = pl.scan_parquet(files[: case["n"] // 5000 + 1], n_rows=case["n"])
@@ -143,7 +142,6 @@ SETTINGS = list(DEFAULT)
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--cases", nargs="+", choices=FUNCS, default=list(FUNCS))
-    ap.add_argument("--source", choices=["eos", "hf"], default="eos")
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--threads", type=int, help="POLARS_MAX_THREADS (default: all cores)")
     ap.add_argument("--seed", type=int, default=0, help="change it to read other (cold) files")
@@ -151,14 +149,14 @@ def main() -> None:
     ap.add_argument("--out", type=Path, help="default: results/loader[_quick].jsonl")
     args = ap.parse_args()
     out = args.out or c.RESULTS / ("loader_quick.jsonl" if args.quick else "loader.jsonl")
-    meta = c.metadata(args.threads) | {"source": args.source, "process_list": PROCESSES}
+    meta = c.metadata(args.threads) | {"process_list": PROCESSES}
 
     rows = []
     for rep in range(1 if args.quick else args.reps):
         for i, (kind, over) in enumerate(CASES):
             if kind not in args.cases:
                 continue
-            case = DEFAULT | over | {"kind": kind, "source": args.source}
+            case = DEFAULT | over | {"kind": kind}
             case["n"] //= 10 if args.quick else 1
             # a seed per run, case and repetition, so that each case reads other files
             case["seed"] = 10_000 * args.seed + 100 * rep + i

@@ -63,10 +63,9 @@ padding to fixed-size arrays and custom object selections.
 
 ## Data access
 
-- `source="eos"` (default) reads
-  `/eos/project/f/foundational-model-dataset/samples/production_final`.
-- `source="hf"` will read `hf://datasets/fastmachinelearning/collide-2v`. It is not available
-  yet and raises an error.
+Data is read from the CERN EOS mount,
+`/eos/project/f/foundational-model-dataset/samples/production_final`. Reading from Hugging Face
+is planned.
 
 ## Caveats
 

@@ -14,8 +14,6 @@ import polars as pl
 EOS_ROOT = "/eos/project/f/foundational-model-dataset/samples/production_final"
 DEFAULT_DATASET_VERSION = "collide2v_v2.0"
 
-Source = Literal["eos", "hf"]
-
 
 def scan(
     *,
@@ -28,7 +26,6 @@ def scan(
     seed: int = 0,
     interleave: bool = True,
     dataset_version: str = DEFAULT_DATASET_VERSION,
-    source: Source = "eos",
 ) -> pl.LazyFrame:
     """Select and mix events from several processes, lazily.
 
@@ -75,9 +72,6 @@ def scan(
     dataset_version : str, default "collide2v_v2.0"
         Dataset version to read (the ``dataset_version`` entry of the file metadata). Some
         processes exist only in ``"collide2v_v1.0"``; see `list_processes`.
-    source : {"eos", "hf"}, default "eos"
-        Where to read the data: the CERN EOS mount or Hugging Face. Hugging Face is not
-        available yet.
 
     Returns
     -------
@@ -96,8 +90,6 @@ def scan(
         number.
     FileNotFoundError
         If the EOS data cannot be read.
-    NotImplementedError
-        If `source` is ``"hf"``.
 
     See Also
     --------
@@ -151,15 +143,15 @@ def scan(
     elif max_entries_per_event is not None:
         max_entries_per_event = _whole(max_entries_per_event, "max_entries_per_event", lo=1)
     seed = _whole(seed, "seed")
-    man = _manifest(source, dataset_version)
+    man = _manifest(dataset_version)
     want = _resolve_counts(
-        list_processes(dataset_version=dataset_version, source=source),
+        list_processes(dataset_version=dataset_version),
         counts,
         n_events,
         mix,
         processes,
     )
-    schema = _schema(source, dataset_version)
+    schema = _schema(dataset_version)
     exprs = _select_exprs(schema, collections, max_entries_per_event)
     frames = [_process_frame(man, exprs, p, n, seed) for p, n in want.items() if n > 0]
     if not interleave:
@@ -167,17 +159,13 @@ def scan(
     return pl.merge_sorted(frames, key="_t", maintain_order=True).drop("_t")
 
 
-def list_processes(
-    *, dataset_version: str = DEFAULT_DATASET_VERSION, source: Source = "eos"
-) -> pl.DataFrame:
+def list_processes(*, dataset_version: str = DEFAULT_DATASET_VERSION) -> pl.DataFrame:
     """List the processes, their available events and their cross sections.
 
     Parameters
     ----------
     dataset_version : str, default "collide2v_v2.0"
         Dataset version to list.
-    source : {"eos", "hf"}, default "eos"
-        Where the data is read from.
 
     Returns
     -------
@@ -191,7 +179,7 @@ def list_processes(
     for physics results. They are null where no value is available yet.
     """
     return (
-        _manifest(source, dataset_version)
+        _manifest(dataset_version)
         .group_by("process")
         .agg(n_available=pl.col("n_events").sum())
         .with_columns(pl.col("process").cast(pl.String))
@@ -200,9 +188,7 @@ def list_processes(
     )
 
 
-def list_collections(
-    *, dataset_version: str = DEFAULT_DATASET_VERSION, source: Source = "eos"
-) -> pl.DataFrame:
+def list_collections(*, dataset_version: str = DEFAULT_DATASET_VERSION) -> pl.DataFrame:
     """List the collections and their variables.
 
     The names are what `scan` accepts in ``collections``. Columns are named
@@ -212,8 +198,6 @@ def list_collections(
     ----------
     dataset_version : str, default "collide2v_v2.0"
         Dataset version to list.
-    source : {"eos", "hf"}, default "eos"
-        Where the data is read from.
 
     Returns
     -------
@@ -221,7 +205,7 @@ def list_collections(
         One row per collection, with columns ``collection`` and ``variables``
         (comma-separated).
     """
-    groups = _collections(_schema(source, dataset_version))
+    groups = _collections(_schema(dataset_version))
     return pl.DataFrame(
         {
             "collection": list(groups),
@@ -231,12 +215,8 @@ def list_collections(
 
 
 @cache
-def _manifest(source: Source, dataset_version: str) -> pl.DataFrame:
+def _manifest(dataset_version: str) -> pl.DataFrame:
     """Files of one dataset version: process, file, n_events, dataset_version, full path."""
-    if source == "hf":
-        raise NotImplementedError("source='hf' is not available yet; use source='eos'")
-    if source != "eos":
-        raise ValueError(f"unknown source {source!r}; use 'eos'")
     man = pl.read_parquet(
         files("collide2v").joinpath("data/manifest_eos.parquet").read_bytes()
     ).with_columns(path=pl.lit(EOS_ROOT + "/") + pl.col("file"))
@@ -258,9 +238,9 @@ def _xsec() -> pl.DataFrame:
 
 
 @cache
-def _schema(source: Source, dataset_version: str) -> pl.Schema:
+def _schema(dataset_version: str) -> pl.Schema:
     """Schema of a dataset version, from one file (one footer read); all its files share it."""
-    man = _manifest(source, dataset_version)
+    man = _manifest(dataset_version)
     if not os.access(EOS_ROOT, os.R_OK):
         raise FileNotFoundError(
             f"cannot read {EOS_ROOT}: needs the CERN EOS mount and read access to the "
