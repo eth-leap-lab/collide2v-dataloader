@@ -84,7 +84,7 @@ def sink(case: dict) -> dict:
 
 
 def polars(case: dict) -> dict:
-    """Baseline: plain `pl.scan_parquet` on the files `scan` picks for one process."""
+    """Baseline: plain `pl.scan_parquet` on files of the same process."""
     from collide2v.core import _manifest
 
     files = _manifest("collide2v_v2.0").filter(pl.col("process") == PROCESSES[0])

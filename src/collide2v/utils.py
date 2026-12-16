@@ -7,7 +7,8 @@ def pad_to_rect(col: str, k: int, fill: float | list = 0) -> pl.Expr:
     """Turn a list column into a fixed-size array column.
 
     Each list is truncated or padded with `fill` to length `k`. The element dtype is
-    kept (e.g. float16 stays float16). Nulls inside the lists are also replaced by `fill`.
+    kept (e.g. float16 stays float16). Nulls inside the lists are also replaced by `fill`;
+    a null list stays null.
 
     Parameters
     ----------

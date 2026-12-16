@@ -74,7 +74,7 @@ is planned.
   `QCD_HT50tobb`, `VVV_incl`, `tri_gamma`); pass `dataset_version="collide2v_v1.0"` to use them.
 - **Cross sections are work in progress and in part wrong.** They are a proof of principle, not
   for physics results, taken from the
-  [COLLIDE sample page](https://bmaier.web.cern.ch/bmaier/collide/index.html). `mix="xsec"`
+  [COLLIDE sample page](https://bmaier.web.cern.ch/bmaier/collide/index.html) (CERN login). `mix="xsec"`
   warns, and skips processes without a cross section.
 - **Truncation and `ConstituentsIdx`.** Truncating a particle collection with
   `max_entries_per_event` invalidates jet `ConstituentsIdx` entries ≥ N, because they point to
@@ -90,11 +90,13 @@ is planned.
           ...
   ```
 
-  With truncated collections, most of the memory is row-group prefetch; the undocumented Polars
-  setting `POLARS_ROW_GROUP_PREFETCH_SIZE=4` roughly halves it (lower values slow reads down).
-  If you do not need mixed batches, e.g. when writing a large selection to disk to shuffle later,
-  `scan(..., interleave=False)` returns the processes one after another, which streams with
-  bounded memory. Its prefixes are not mixed, so do not split it with `head`/`slice`.
+  With truncated collections, most of the memory is row-group prefetch; for long streams the
+  undocumented Polars setting `POLARS_ROW_GROUP_PREFETCH_SIZE=4` can lower it (lower values slow
+  reads down). If you do not need mixed batches, `scan(..., interleave=False)` returns the
+  processes one after another and needs far less memory (about 1 GB streaming 100k untruncated
+  events in batches). Its prefixes are not mixed, so do not split it with `head`/`slice`.
+- **`L1T_PUPPIPart` has a fixed length.** In v2.0 every event stores exactly 1000 candidates,
+  including those PUPPI rejected (`PuppiW` = 0), so `n_L1T_PUPPIPart` is always 1000.
 - **`Event_Number` is not unique.** It repeats across files of the same process, so do not use it
   to identify or deduplicate events.
 

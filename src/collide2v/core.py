@@ -98,8 +98,8 @@ def scan(
 
     Notes
     -----
-    With `interleave`, every prefix of the output has the target mix, within one event per
-    process; the order of processes within each round of the mix is random. ``lf.head(n)``
+    With `interleave`, every prefix of the output has the target mix, within about two events
+    per process; the order of processes within each round of the mix is random. ``lf.head(n)``
     and ``lf.slice(n)`` therefore give disjoint, correctly mixed parts, e.g. for a
     train/test split. Separate calls to `scan` can overlap. The interleave uses Polars'
     streaming ``merge_sorted``, which in Polars 2.2 reads far ahead of its output:

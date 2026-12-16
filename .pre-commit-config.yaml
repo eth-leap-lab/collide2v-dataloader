@@ -15,4 +15,4 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
-        args: ["--maxkb=2000"]  # only binary is the WIP manifest
+        args: ["--maxkb=2000"]  # the manifest and a benchmark plot are the only binaries

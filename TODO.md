@@ -44,17 +44,19 @@
 - [ ] Tests on a synthetic dataset (tiny Parquet files with the real naming, two versions, own
   manifest): columns, order and prefix mix, streaming vs `collect`, `list_*`, `pad_to_rect`,
   the remaining validation errors.
-- [ ] Polars issue (optional): streaming `merge_sorted` reads far ahead of its output, so the
-  first batch is late and, untruncated, memory grows with the stream. Draft in progress. Revisit
-  the README workarounds (`streaming_chunk_size`, `POLARS_ROW_GROUP_PREFETCH_SIZE`) when fixed.
+- [ ] Polars issue (draft ready, not filed): merging List columns costs ~10× the output, and the
+  streaming read-ahead is limited in rows, not bytes, so with our wide rows (~44 kB) memory grows
+  with the stream. Revisit the README workarounds (`streaming_chunk_size`,
+  `POLARS_ROW_GROUP_PREFETCH_SIZE`) when fixed.
 
 ## Discuss
 - [ ] Bin pruning with `where=`: a cut that excludes whole bins should not open their files.
   Prune from known bin ranges for simple cuts, or let users pick bins by name. Exact only for cuts
   on the generator-level binning variable (a reconstructed-HT cut can pass events from any bin).
 - [ ] Rounding counts: deterministic largest remainder (now) vs. multinomial.
-- [ ] Interleave: stratified (now, every prefix within one event of the mix) vs. i.i.d. draws.
+- [ ] Interleave: stratified (now, every prefix within about two events of the mix) vs. i.i.d.
+  draws.
 - [ ] `mix="xsec"` needs consistent generator cuts (no overlap or gaps between bins, `minbias`
   vs. QCD): check and document valid combinations.
 - [ ] Ask the producers to rewrite the files with one 10k-event row group (HH_*, VBFH*, VH_incl,
-  early WJets/tt, all of v1.0) into 1k-event groups.
+  early WJets/tt, all of v1.0) into 1k-event groups; smaller groups also cut the merge memory.

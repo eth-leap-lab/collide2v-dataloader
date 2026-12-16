@@ -15,8 +15,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
       - run: uv lock --check
-      - run: uvx ruff check .
-      - run: uvx ruff format --check .
+      - run: uv run ruff check .  # the locked ruff, as in pre-commit
+      - run: uv run ruff format --check .
 
   test:
     # The EOS tests skip themselves here: GitHub runners have no EOS mount.
