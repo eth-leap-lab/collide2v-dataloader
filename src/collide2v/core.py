@@ -414,9 +414,8 @@ def _process_frame(
 def _u01(i: pl.Expr, salt: int) -> pl.Expr:
     """Pseudo-random value in [0, 1) per non-negative integer `i`.
 
-    Looks odd, but this is a murmur3-style integer mix written out, rather than
-    ``Expr.hash``, whose values can change between Polars versions: the output order then
-    depends only on the seed.
+    A murmur3-style integer mix, written out because ``Expr.hash`` can change between Polars
+    versions.
     """
     x = (i.cast(pl.UInt64) + salt) % 2**32
     for shift, mult in ((16, 0x85EBCA6B), (13, 0xC2B2AE35)):

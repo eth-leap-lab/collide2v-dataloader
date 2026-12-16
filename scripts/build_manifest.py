@@ -24,19 +24,7 @@ import pyarrow.parquet as pq
 
 
 def read_file(path: Path) -> dict:
-    """Read the footer of one file.
-
-    Parameters
-    ----------
-    path : pathlib.Path
-        Parquet file, inside its process folder.
-
-    Returns
-    -------
-    dict
-        Process, relative path, event count (footer and metadata), number of row
-        groups, dataset version and a hash of the schema.
-    """
+    """Footer facts of one file: process, relative path, event counts, row groups, version, schema hash."""
     pf = pq.ParquetFile(path)
     md = pf.metadata
     kv = {k.decode(): v.decode() for k, v in (md.metadata or {}).items() if k != b"ARROW:schema"}
@@ -55,51 +43,19 @@ def read_file(path: Path) -> dict:
 
 
 def read_chunk(paths: list[Path], threads: int) -> list[dict]:
-    """Read the footers of several files with a thread pool.
-
-    Parameters
-    ----------
-    paths : list of pathlib.Path
-        Parquet files.
-    threads : int
-        Number of threads.
-
-    Returns
-    -------
-    list of dict
-        One `read_file` result per file, in order.
-    """
+    """`read_file` for several files, with a thread pool."""
     with ThreadPoolExecutor(threads) as ex:
         return list(ex.map(read_file, paths))
 
 
 def read_all(paths: list[Path], procs: int, threads: int) -> list[dict]:
-    """Read the footers of all files with a process pool.
-
-    Parsing a footer holds the GIL, so files are spread over processes, each with a
-    thread pool for the I/O.
-
-    Parameters
-    ----------
-    paths : list of pathlib.Path
-        Parquet files.
-    procs : int
-        Number of processes.
-    threads : int
-        Number of threads per process.
-
-    Returns
-    -------
-    list of dict
-        One `read_file` result per file, in order.
-    """
+    """`read_file` for all files: parsing a footer holds the GIL, so chunks go to processes."""
     chunks = [paths[i : i + 200] for i in range(0, len(paths), 200)]
     with ProcessPoolExecutor(procs) as ex:
         return [r for rows in ex.map(read_chunk, chunks, [threads] * len(chunks)) for r in rows]
 
 
 def main():
-    """Build the manifest and report inconsistencies; see the module docstring."""
     ap = argparse.ArgumentParser()
     ap.add_argument("root", type=Path)
     ap.add_argument("--out", type=Path, default=Path("src/collide2v/data/manifest_eos.parquet"))
@@ -115,7 +71,6 @@ def main():
     dt = time.perf_counter() - t0
     print(f"read {len(paths)} footers in {dt:.0f} s ({len(paths) / dt:.0f} files/s)", flush=True)
 
-    # checks
     if (bad := df.filter(pl.col("n_events") != pl.col("meta_n_events"))).height:
         print(f"WARNING: footer row count != nEvents metadata in {bad.height} files")
     print("dataset versions:", dict(Counter(df["dataset_version"])))

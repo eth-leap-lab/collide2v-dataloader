@@ -18,7 +18,7 @@ import polars as pl
 
 PLAIN = FuncFormatter(lambda v, _: f"{v:g}")
 PLOTS = Path(__file__).parent / "plots"
-SERIES = ["#257de0", "#f47230"]  # categorical slots 1-2 of the validated palette
+SERIES = ["#257de0", "#f47230"]
 TEXT, MUTED, GRID = "#191919", "#666666", "#e5e5e5"
 LAYOUT = {"1x10k": "1 row group of 10k events", "10x1k": "10 row groups of 1k events"}
 CACHE = {"cold": "-", "warm": ":"}
