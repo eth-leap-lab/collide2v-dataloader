@@ -5,9 +5,9 @@
   inventory page](https://bmaier.web.cern.ch/bmaier/collide/index.html) and in part wrong (e.g. the
   HT-binned samples). Fix them, fill the missing ones, and apply decay BRs where the reference cross
   section is inclusive.
-- [ ] CI: ruff and the unit tests on every push, for Python 3.11 and 3.14 and for the lowest (2.2)
-  and latest Polars; the EOS integration tests and the notebook (`nbconvert --execute`) where EOS is
-  available; build and publish on tags.
+- [ ] CI, the rest (`.github/workflows/ci.yml` has lint, unit tests for Python 3.11/3.14 × Polars
+  2.2/latest, and the build): the EOS tests and the notebook (`nbconvert --execute`) on a machine
+  with EOS, and publishing on tags.
 - [ ] Upstream report (optional): Polars' streaming `merge_sorted` (2.2) reads far ahead of its
   output. Each merge waits for a morsel from every pipeline, so the first batch comes late, and
   without truncation memory peaks at ~2x the output (26 GB for a 13 GB output vs 4 GB with
@@ -34,11 +34,7 @@
   (`QCD_HT100to250`, ..., `DYJetsToLL_M-2to10`, ...) is its own process, so QCD gets 6 shares and
   DY 3. Group bins into one process with one flat share, split over its bins by each bin's cross
   section. Needs a bin → process map and correct per-bin cross sections (see the cross-section
-  item). Keep each bin a separate frame with its files known from the manifest, so grouping adds
-  no reads. With `where=` the right split is σ × efficiency per bin, and the efficiency is unknown
-  before reading: do not resolve it with a separate counting pass over the data (e.g. estimate it
-  from the first files read, or refuse the combination). `list_processes` can then show
-  `n_samples` (bins per process).
+  item). Bins stay internal: users see one process.
 - [ ] `utils.to_varlen(df, collection, feats) -> (values, offsets)` (maybe): the padding-free
   counterpart of `stack`, for attention kernels that take packed sequences plus cumulative
   offsets (torch nested tensors, flash-attention varlen). Polars lists already store values +
@@ -63,6 +59,15 @@
      whether re-reading local parquet is fast enough, in which case this is not needed.
 
 ## Discuss
+- [ ] Binned samples and `where=`: a cut that excludes whole bins (e.g. QCD with HT > 1000)
+  should not open the files of those bins. Polars already skips row groups by their statistics
+  if the binning variable is stored, but still reads every file's footer (seconds over thousands
+  of EOS files). Options: prune bins in `scan` from their known ranges for simple cuts on the
+  binning variable (`>`, `<`, `is_between`, `&`; keep the bin otherwise), or let users pick bins
+  by name. Caveat: bins are defined at generator level, so pruning is only exact for a cut on the
+  generator-level binning variable; with a cut on e.g. reconstructed HT, events from a "wrong"
+  bin can still pass. Also, with a cut the right split over bins is σ × efficiency, which is
+  unknown before reading; do not add a separate counting pass to find it.
 - [ ] Rounding of `n_events` + `mix` into counts. Currently deterministic largest remainder: each
   process gets `floor(n_events * w_p / Σw)`, the leftover events go to the largest remainders, and a
   process that rounds to 0 is dropped without a warning. Alternative: multinomial sampling (rare
