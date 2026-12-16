@@ -9,7 +9,7 @@ pytestmark = pytest.mark.eos
 
 
 def test_scan_golden_order() -> None:
-    """Seed 0 gives the same events in the same order (the reproducibility promise)."""
+    """Seed 0 gives these events in this order; catches changes in Polars or the manifest."""
     df = collide2v.scan(n_events=10, processes=["ggHbb", "minbias"], collections=["Event"])
     got = df.select("process", "Event_Number").collect().rows()
     assert got == [

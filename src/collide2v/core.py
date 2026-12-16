@@ -118,7 +118,8 @@ def scan(
     order of its files, and events are taken in that order. A larger count gives a
     superset of a smaller one, and the events of one process do not depend on which
     other processes are requested. The same arguments give the same events in the same
-    order, for a given version of this package (which ships the file manifest).
+    order, but this is not guaranteed across releases of this package or updates of the
+    data yet.
 
     Reconstructed collections are sorted by pT, so `max_entries_per_event` keeps the
     hardest objects. ``Gen_Part`` is in generator-history order. Truncating a particle

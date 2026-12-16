@@ -11,7 +11,8 @@ This repo provides `collide2v`, a small Python package to select, mix and stream
 - **Stream** the result: you get a lazy [Polars](https://pola.rs) query, so you can collect it in
   memory, iterate over batches or write it to disk. Only the files, row groups and columns you
   need are read.
-- **Reproduce** a selection: the same arguments and seed give the same events in the same order.
+- **Deterministic**: the same arguments and seed give the same events in the same order (not yet
+  guaranteed across releases or data updates).
 - **Pin** the dataset version (default `collide2v_v2.0`).
 
 ## Install
