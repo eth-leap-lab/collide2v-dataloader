@@ -17,9 +17,7 @@
 - [ ] Decide who goes in `authors` in `pyproject.toml` and add them.
 - [ ] Before the PyPI (not TestPyPI) release: switch the README install section from TestPyPI to
   `pip install collide2v`, and revisit the Hugging Face link (the dataset repo is empty so far).
-- [ ] Small fixes from review: duplicates in `collections` raise a Polars duplicate-column error
-  and duplicates in `processes` are silently dropped (dedupe or raise for both); warn when a
-  process rounds to 0 under `n_events` + `mix`.
+- [ ] Warn when a process rounds to 0 events under `n_events` + `mix`.
 - [ ] Event selection in `scan`: an optional `where=` expression applied per process before
   `head(n)` and before the interleave key, so that counts, mix and interleave refer to events that
   pass the cut. Files can then no longer be chosen from the manifest's `n_events`: pass all files

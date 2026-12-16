@@ -63,8 +63,8 @@ def scan(
     max_entries_per_event : int or dict of {str: int}, optional
         Keep only the first N objects of each collection, for all its variables
         together. For jets this shortens the jet axis, including ``Constituents``. An int
-        applies to all collections; a dict maps collections, named as in `collections`, to
-        N. By default, nothing is truncated.
+        applies to all collections; a dict maps collections stored as lists, named as in
+        `collections`, to N. By default, nothing is truncated.
     seed : int, default 0
         Seed for the order in which each process's files are used and for the order of
         processes in the interleaved output.
@@ -278,6 +278,11 @@ def _whole(x: object, name: str, lo: int | None = None) -> int:
     return int(x)
 
 
+def _duplicates(xs: list[str]) -> list[str]:
+    """Names that occur more than once in `xs`, sorted."""
+    return sorted({x for x in xs if xs.count(x) > 1})
+
+
 def _collections(schema: pl.Schema) -> dict[str, list[str]]:
     """Columns per collection: 'L1T_PUPPIPart_PT' -> 'L1T_PUPPIPart', 'Vertex_X' -> 'Vertex'."""
     groups: dict[str, list[str]] = {}
@@ -296,23 +301,27 @@ def _select_exprs(
     if collections is not None:
         if not collections:
             raise ValueError("collections is empty; pass None to load all columns")
+        if dup := _duplicates(collections):
+            raise ValueError(f"duplicate collections {dup}")
         if missing := sorted(set(collections) - groups.keys()):
             raise ValueError(f"unknown collections {missing}; see list_collections()")
         groups = {g: groups[g] for g in collections}
 
+    lists = {g: [c for c in cols if isinstance(schema[c], pl.List)] for g, cols in groups.items()}
     if not isinstance(max_entries, dict):
         max_entries = dict.fromkeys(groups, max_entries)
     elif unknown := sorted(set(max_entries) - groups.keys()):
         raise ValueError(f"max_entries_per_event keys {unknown} are not selected collections")
+    elif scalar := sorted(g for g in max_entries if not lists[g]):
+        raise ValueError(f"max_entries_per_event keys {scalar} have no lists to truncate")
 
     exprs = []
     for g, cols in groups.items():
         k = max_entries.get(g)
-        lists = [c for c in cols if isinstance(schema[c], pl.List)]
-        if lists:
-            exprs.append(pl.col(lists[0]).list.len().alias(f"n_{g}"))
+        if lists[g]:
+            exprs.append(pl.col(lists[g][0]).list.len().alias(f"n_{g}"))
         exprs += [
-            pl.col(c).list.head(k) if k is not None and c in lists else pl.col(c) for c in cols
+            pl.col(c).list.head(k) if k is not None and c in lists[g] else pl.col(c) for c in cols
         ]
     return exprs
 
@@ -344,6 +353,8 @@ def _resolve_counts(
                 "cross sections are work in progress and in part wrong (proof of principle)",
                 stacklevel=3,
             )
+        if processes is not None and (dup := _duplicates(processes)):
+            raise ValueError(f"duplicate processes {dup}")
         xs = dict(procs_df.select("process", "xsec_pb").iter_rows())
         ps = sorted(avail) if processes is None else processes
         w = {p: xs.get(p) if mix == "xsec" else 1.0 for p in ps}
