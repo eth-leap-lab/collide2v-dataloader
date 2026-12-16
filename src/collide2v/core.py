@@ -26,6 +26,7 @@ def scan(
     collections: list[str] | None = None,
     max_entries_per_event: int | dict[str, int] | None = None,
     seed: int = 0,
+    interleave: bool = True,
     dataset_version: str = DEFAULT_DATASET_VERSION,
     source: Source = "eos",
 ) -> pl.LazyFrame:
@@ -67,6 +68,10 @@ def scan(
     seed : int, default 0
         Seed for the order in which each process's files are used and for the order of
         processes in the interleaved output.
+    interleave : bool, default True
+        Interleave the processes (see Notes). With ``False`` the processes follow one
+        another, which streams with less memory and gives the first batch sooner, but a
+        prefix of the output is no longer mixed: do not split it with ``head``/``slice``.
     dataset_version : str, default "collide2v_v2.0"
         Dataset version to read (the ``dataset_version`` entry of the file metadata). Some
         processes exist only in ``"collide2v_v1.0"``; see `list_processes`.
@@ -101,10 +106,13 @@ def scan(
 
     Notes
     -----
-    Processes are interleaved so that every prefix of the output has the target mix,
-    within one event per process; the order of processes within each round of the mix is
-    random. ``lf.head(n)`` and ``lf.slice(n)`` therefore give disjoint, correctly mixed
-    parts, e.g. for a train/test split. Separate calls to `scan` can overlap.
+    With `interleave`, every prefix of the output has the target mix, within one event per
+    process; the order of processes within each round of the mix is random. ``lf.head(n)``
+    and ``lf.slice(n)`` therefore give disjoint, correctly mixed parts, e.g. for a
+    train/test split. Separate calls to `scan` can overlap. The interleave uses Polars'
+    streaming ``merge_sorted``, which in Polars 2.2 reads far ahead of its output:
+    streamed, the first batch comes late, and without `max_entries_per_event` memory
+    grows with the number of events.
 
     Events are selected at file granularity. For each process, `seed` fixes a random
     order of its files, and events are taken in that order. A larger count gives a
@@ -153,6 +161,8 @@ def scan(
     schema = _schema(source, dataset_version)
     exprs = _select_exprs(schema, collections, max_entries_per_event)
     frames = [_process_frame(man, exprs, p, n, seed) for p, n in want.items() if n > 0]
+    if not interleave:
+        return pl.concat(frames).drop("_t")
     return pl.merge_sorted(frames, key="_t", maintain_order=True).drop("_t")
 
 

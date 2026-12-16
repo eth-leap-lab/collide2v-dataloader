@@ -79,6 +79,22 @@ padding to fixed-size arrays and custom object selections.
 - **Truncation and `ConstituentsIdx`.** Truncating a particle collection with
   `max_entries_per_event` invalidates jet `ConstituentsIdx` entries ≥ N, because they point to
   dropped particles. `fUniqueID`-based `Constituents` stay valid.
+- **Streaming several processes.** The processes are interleaved with Polars' streaming
+  `merge_sorted`, which reads well ahead of its output: the first batch comes late, and without
+  `max_entries_per_event` memory grows with the number of events (about 11 GB for 100k events of
+  `L1T_PUPPIPart`). Smaller morsels bring the first batch earlier at no cost in throughput:
+
+  ```python
+  with pl.Config(streaming_chunk_size=250):  # must wrap the loop: read when the query starts
+      for batch in lf.collect_batches(chunk_size=1000):
+          ...
+  ```
+
+  With truncated collections, most of the memory is row-group prefetch; the undocumented Polars
+  setting `POLARS_ROW_GROUP_PREFETCH_SIZE=4` roughly halves it (lower values slow reads down).
+  If you do not need mixed batches, e.g. when writing a large selection to disk to shuffle later,
+  `scan(..., interleave=False)` returns the processes one after another, which streams with
+  bounded memory. Its prefixes are not mixed, so do not split it with `head`/`slice`.
 - **`Event_Number` is not unique.** It repeats across files of the same process, so do not use it
   to identify or deduplicate events.
 

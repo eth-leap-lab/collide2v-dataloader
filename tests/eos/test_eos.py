@@ -1,5 +1,6 @@
 """`scan` on the real data; skipped without the CERN EOS mount."""
 
+from polars.testing import assert_frame_equal
 import pytest
 
 import collide2v
@@ -23,3 +24,12 @@ def test_scan_golden_order() -> None:
         ("ggHbb", [80]),
         ("minbias", [4]),
     ]
+
+
+def test_scan_without_interleave_gives_same_events_process_by_process() -> None:
+    """interleave=False returns the same events, one process after the other."""
+    kw = {"n_events": 10, "processes": ["ggHbb", "minbias"], "collections": ["Event"]}
+    mixed = collide2v.scan(**kw).collect()
+    blocks = collide2v.scan(**kw, interleave=False).collect()
+    assert blocks["process"].to_list() == ["ggHbb"] * 5 + ["minbias"] * 5
+    assert_frame_equal(blocks, mixed, check_row_order=False)
