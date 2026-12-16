@@ -1,5 +1,9 @@
 # Dataloader for COLLIDE-2V
 
+[![CI](https://github.com/eth-leap-lab/collide2v-dataloader/actions/workflows/ci.yml/badge.svg)](https://github.com/eth-leap-lab/collide2v-dataloader/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/eth-leap-lab/collide2v-dataloader/blob/main/LICENSE)
+[![Polars](https://img.shields.io/badge/built%20with-Polars-CD792C?logo=polars&logoColor=white)](https://pola.rs)
+
 This repo provides `collide2v`, a small Python package to select, mix and stream events from the
 [COLLIDE-2V](https://huggingface.co/datasets/fastmachinelearning/collide-2v) dataset.
 

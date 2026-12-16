@@ -5,6 +5,8 @@
 - [ ] README install section: `pip install collide2v` instead of TestPyPI; check the Hugging Face
   link (the dataset repo is empty so far).
 - [ ] Citation section once there is a paper.
+- [ ] README badges for the PyPI version and supported Python versions
+  (`img.shields.io/pypi/v/collide2v`, `img.shields.io/pypi/pyversions/collide2v`).
 
 ## Data
 - [ ] Cross sections (`data/cross_sections.csv`) are parsed from the
