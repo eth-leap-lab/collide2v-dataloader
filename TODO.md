@@ -8,13 +8,18 @@
 - [ ] CI: ruff and the unit tests on every push, for Python 3.11 and 3.14 and for the lowest (2.2)
   and latest Polars; the EOS integration tests and the notebook (`nbconvert --execute`) where EOS is
   available; build and publish on tags.
-- [ ] Memory of `merge_sorted`: 2 events each from 6 processes with all columns peaks at ~39 GB
-  RSS, vs ~3.9 GB when the processes are collected separately and concatenated (same ~8 s).
-  Find out why the merge holds ~10× more, and fix it or work around it (e.g. merge after a
-  per-process collect, or warn for `collections=None` with many processes).
-- [ ] Package metadata before public PyPI: `authors`, `[project.urls]` (repository, issues),
-  Python version classifiers. Make the README links absolute (the notebook link is relative and
-  breaks on PyPI), and revisit the Hugging Face link (the dataset repo is empty so far).
+- [ ] Upstream report (optional): Polars' streaming `merge_sorted` (2.2) reads far ahead of its
+  output. Each merge waits for a morsel from every pipeline, so the first batch comes late, and
+  without truncation memory peaks at ~2x the output (26 GB for a 13 GB output vs 4 GB with
+  `concat`; all columns untruncated, 30k events, ran out of 90 GB). Related: pola-rs/polars#27401.
+  The README documents `streaming_chunk_size=250` and `POLARS_ROW_GROUP_PREFETCH_SIZE=4`; revisit
+  both if the row-group size changes or Polars fixes the merge.
+- [ ] Decide who goes in `authors` in `pyproject.toml` and add them.
+- [ ] Before the PyPI (not TestPyPI) release: switch the README install section from TestPyPI to
+  `pip install collide2v`, and revisit the Hugging Face link (the dataset repo is empty so far).
+- [ ] Small fixes from review: duplicates in `collections` raise a Polars duplicate-column error
+  and duplicates in `processes` are silently dropped (dedupe or raise for both); warn when a
+  process rounds to 0 under `n_events` + `mix`.
 - [ ] Event selection in `scan`: an optional `where=` expression applied per process before
   `head(n)` and before the interleave key, so that counts, mix and interleave refer to events that
   pass the cut. Files can then no longer be chosen from the manifest's `n_events`: pass all files
@@ -24,10 +29,40 @@
   `pl.concat`, which loses the interleave.
 - [ ] `utils.stack(df, collection, feats, k, dtype=np.float32) -> (X, mask)`: pad the features
   with `pad_to_rect`, stack them into `(N, k, F)`, and build the `(N, k)` mask from the list
-  lengths (not from `n_<view>_<collection>`). Returns numpy, which hands over to torch
+  lengths (not from `n_<collection>`). Returns numpy, which hands over to torch
   (`torch.from_numpy`, no copy), JAX and TensorFlow; adds numpy as a dependency. Integer features
-  (e.g. `PID`) go in a separate call. Add a torch `IterableDataset` over `collect_batches` to the
-  notebook.
+  (e.g. `PID`) go in a separate call.
+- [ ] Binned samples: a flat mix is flat over physics processes, not bins. Today each bin
+  (`QCD_HT100to250`, ..., `DYJetsToLL_M-2to10`, ...) is its own process, so QCD gets 6 shares and
+  DY 3. Group bins into one process with one flat share, split over its bins by each bin's cross
+  section. Needs a bin → process map and correct per-bin cross sections (see the cross-section
+  item). Keep each bin a separate frame with its files known from the manifest, so grouping adds
+  no reads. With `where=` the right split is σ × efficiency per bin, and the efficiency is unknown
+  before reading: do not resolve it with a separate counting pass over the data (e.g. estimate it
+  from the first files read, or refuse the combination). `list_processes` can then show
+  `n_samples` (bins per process).
+- [ ] `utils.to_varlen(df, collection, feats) -> (values, offsets)` (maybe): the padding-free
+  counterpart of `stack`, for attention kernels that take packed sequences plus cumulative
+  offsets (torch nested tensors, flash-attention varlen). Polars lists already store values +
+  offsets, so it is nearly free.
+- [ ] Sharding for multi-GPU/multi-host training: consumer i of N gets a disjoint part of the
+  stream that keeps the mix and reads only its own rows. Must act per process before the
+  interleave, so it cannot take a finished LazyFrame: a separate function with `scan`'s arguments
+  (e.g. `scan_shard(rank, world_size, **kwargs)`, preferred) or an argument of `scan`; decide.
+  Needed by every framework (torch DDP and DataLoader workers, JAX multi-host, Keras 3
+  distribution, TF multi-worker); each then just iterates `collect_batches` of its shard.
+- [ ] `torch` dependency group: an `IterableDataset` over the shard of the current rank and
+  DataLoader worker (so `num_workers > 1` does not repeat events). Only after sharding exists.
+- [ ] Tutorials (numbering open):
+  1. Getting started (the current notebook), plus choosing data: flat vs. cross-section vs. custom
+     mix, binned samples, reproducibility; event selection (cuts) here or in 2.
+  2. Processing: transforms in the stream vs. before `sink_parquet`, truncation and padding,
+     integer labels from `process`, one scan for train/val/test.
+  3. Distributed training with torch and the shipped `IterableDataset`; 3.1 the same in JAX,
+     Keras 3 and TF from plain `collect_batches` of a shard.
+  4. (Optional) Many epochs on a fixed sample: `sink_ipc(compression="uncompressed")` +
+     `memory_map=True` for random access and sharing through the page cache. Check first
+     whether re-reading local parquet is fast enough, in which case this is not needed.
 
 ## Discuss
 - [ ] Rounding of `n_events` + `mix` into counts. Currently deterministic largest remainder: each
@@ -41,19 +76,14 @@
   is random. Alternative: i.i.d. draws (each event picks its process at random), whose batch
   composition fluctuates binomially (~Poisson for rare processes). Probably irrelevant for ML
   training; decide whether to keep, offer both, or document only.
-- [ ] Binned samples with `mix="flat"`. Each bin (`QCD_HT100to250`, ..., `DYJetsToLL_M-2to10`,
-  ...) is currently its own process, so a flat mix over-weights binned classes (QCD gets 6 shares,
-  DY 3). Proposal: group bins into a class, give each class one flat share, and split it over its
-  bins according to each bin's cross section. Needs a bin → class map and correct per-bin
-  cross sections.
 - [ ] `mix="xsec"` needs consistent generator cuts. Cross sections are only comparable, and
   samples only addable, if the generator-level phase spaces are consistent: no overlap between
   bins or between e.g. `minbias` and the QCD HT bins, and no gaps. Check the gen cuts of all
   samples and document which combinations are valid (or restrict/warn in `scan`).
-- [ ] Row groups (with the dataset producers). Each EOS file is one ~2.2 GB row group of 10k
-  events, so even `head(2)` decodes whole column chunks of a file: small reads cost as much as a
-  full file of the selected columns. Smaller row groups (e.g. ~1k events) would make small and
-  mixed reads much cheaper. Not fixable in the loader.
+- [ ] Row groups (with the dataset producers). Most v2.0 files already have 1k-event row groups,
+  but HH_*, VBFH*, VH_incl, the first WJetsToLNu/tt-hadronic files and all of v1.0 are one ~2.1 GB
+  group of 10k events, so small reads of those cost ~10× more.
+  Ask for them to be rewritten. Not fixable in the loader.
 
 ## Tests
 
