@@ -97,7 +97,7 @@ def scan(
     See Also
     --------
     list_processes : Processes, available events and cross sections.
-    list_collections : Collections, their views and their variables.
+    list_collections : Collections and their variables.
 
     Notes
     -----
@@ -188,11 +188,10 @@ def list_processes(
 def list_collections(
     source: Source = "eos", dataset_version: str = DEFAULT_DATASET_VERSION
 ) -> pl.DataFrame:
-    """List the collections, their views and their variables.
+    """List the collections and their variables.
 
     The names are what `scan` accepts in ``collections``. Columns are named
-    ``{view}_{collection}_{variable}``, e.g. ``L1T_PUPPIPart_PT``; view-independent
-    collections have no view, e.g. ``Vertex_X``.
+    ``{collection}_{variable}``, e.g. ``L1T_PUPPIPart_PT`` or ``Vertex_X``.
 
     Parameters
     ----------
@@ -204,17 +203,15 @@ def list_collections(
     Returns
     -------
     polars.DataFrame
-        One row per collection, with columns ``collection``, ``views`` and
-        ``variables`` (comma-separated).
+        One row per collection, with columns ``collection`` and ``variables``
+        (comma-separated).
     """
-    parts = [_split(c) for c in _schema(source, dataset_version)]
-    return (
-        pl.DataFrame(parts, schema=["view", "collection", "variable"], orient="row")
-        .group_by("collection", maintain_order=True)
-        .agg(
-            views=pl.col("view").unique(maintain_order=True).str.join(", "),
-            variables=pl.col("variable").unique(maintain_order=True).str.join(", "),
-        )
+    groups = _collections(_schema(source, dataset_version))
+    return pl.DataFrame(
+        {
+            "collection": list(groups),
+            "variables": [", ".join(c.rsplit("_", 1)[1] for c in cs) for cs in groups.values()],
+        }
     )
 
 
@@ -266,10 +263,12 @@ def _whole(x: object, name: str) -> int:
     return int(x)
 
 
-def _split(column: str) -> tuple[str, str, str]:
-    """'L1T_PUPPIPart_PT' -> ('L1T', 'PUPPIPart', 'PT'); 'Vertex_X' -> ('', 'Vertex', 'X')."""
-    parts = column.split("_", 2)
-    return tuple(parts) if len(parts) == 3 else ("", *parts)
+def _collections(schema: pl.Schema) -> dict[str, list[str]]:
+    """Columns per collection: 'L1T_PUPPIPart_PT' -> 'L1T_PUPPIPart', 'Vertex_X' -> 'Vertex'."""
+    groups: dict[str, list[str]] = {}
+    for c in schema:
+        groups.setdefault(c.rsplit("_", 1)[0], []).append(c)
+    return groups
 
 
 def _select_exprs(
@@ -278,10 +277,7 @@ def _select_exprs(
     max_entries: int | dict[str, int] | None,
 ) -> list[pl.Expr]:
     """Column selection shared by all processes: per collection, n_<collection> and its columns."""
-    groups: dict[str, list[str]] = {}
-    for c in schema:
-        view, coll, _ = _split(c)
-        groups.setdefault(f"{view}_{coll}" if view else coll, []).append(c)
+    groups = _collections(schema)
     if collections is not None:
         if not collections:
             raise ValueError("collections is empty; pass None to load all columns")

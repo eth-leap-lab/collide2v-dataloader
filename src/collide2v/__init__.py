@@ -7,7 +7,7 @@ See Also
 --------
 scan : Select and mix events.
 list_processes : Processes, available events and cross sections.
-list_collections : Collections, their views and their variables.
+list_collections : Collections and their variables.
 utils.pad_to_rect : List column to fixed-size array.
 """
 

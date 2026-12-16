@@ -36,7 +36,7 @@ import collide2v
 import polars as pl
 
 collide2v.list_processes()      # process | n_available | n_files | xsec_pb
-collide2v.list_collections()    # collection | views | variables
+collide2v.list_collections()    # collection | variables
 
 lf = collide2v.scan(
     n_events=10_000,
