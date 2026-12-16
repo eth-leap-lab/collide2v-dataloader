@@ -57,7 +57,7 @@ lf.sink_parquet(                                   # sharded, bounded memory
 ```
 
 All arguments are described in `help(collide2v.scan)`.
-[`notebooks/tutorial.ipynb`](notebooks/tutorial.ipynb) shows more usage: train/test splits,
+[`notebooks/tutorial.ipynb`](https://github.com/eth-leap-lab/collide2v-dataloader/blob/main/notebooks/tutorial.ipynb) shows more usage: train/test splits,
 padding to fixed-size arrays and custom object selections.
 
 ## Data access
