@@ -1,6 +1,6 @@
 """Select, mix and stream COLLIDE-2V events as a Polars LazyFrame."""
 
-from functools import cache, reduce
+from functools import cache
 from importlib.resources import files
 from numbers import Real
 import os
@@ -149,7 +149,7 @@ def scan(
     schema = _schema(source, dataset_version)
     exprs = _select_exprs(schema, collections, max_entries_per_event)
     frames = [_process_frame(man, exprs, p, n, seed) for p, n in want.items() if n > 0]
-    return reduce(lambda a, b: a.merge_sorted(b, key="_t", maintain_order=True), frames).drop("_t")
+    return pl.merge_sorted(frames, key="_t", maintain_order=True).drop("_t")
 
 
 def list_processes(
@@ -381,8 +381,8 @@ def _process_frame(
     rng.shuffle(order)
     f = f[order].filter(pl.col("n_events").cum_sum().shift(1, fill_value=0) < n)
     return (
-        pl.scan_parquet(f["path"].to_list())
-        .head(n)
+        # n_rows, not .head(n): merge_sorted in scan() blocks slice pushdown into the scan
+        pl.scan_parquet(f["path"].to_list(), n_rows=n)
         .select(exprs)
         .with_columns(process=pl.lit(p, man.schema["process"]))
         .with_row_index("_t")
