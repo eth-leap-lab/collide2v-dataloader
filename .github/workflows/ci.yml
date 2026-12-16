@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv lock --check
+      - run: uvx ruff check .
+      - run: uvx ruff format --check .
+
+  test:
+    # The EOS tests skip themselves here: GitHub runners have no EOS mount.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+        polars: ["polars==2.2.*", "polars"]  # lowest supported and latest
+    env:
+      UV_PYTHON: ${{ matrix.python }}  # overrides .python-version for every uv call
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync
+      - run: uv pip install --upgrade "${{ matrix.polars }}"
+      - run: uv run --no-sync pytest
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv build
+      - run: uv run --isolated --no-project --with dist/*.whl python -c "import collide2v; print(collide2v.__version__)"
