@@ -32,7 +32,7 @@ def pad_to_rect(col: str, k: int, fill: float | list = 0) -> pl.Expr:
     list of constituents.
 
     The number of real entries per row is ``pl.col(col).list.len().clip(upper_bound=k)``,
-    which gives the mask. Do not use ``n_<view>_<collection>`` for this: it counts objects
+    which gives the mask. Do not use ``n_<collection>`` for this: it counts objects
     before `max_entries_per_event` truncation. Convert to numpy with
     ``.to_series().to_numpy()``, which gives shape ``(N, k)``; ``DataFrame.to_numpy()`` on
     an array column gives an object array instead.

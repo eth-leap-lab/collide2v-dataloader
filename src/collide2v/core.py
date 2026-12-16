@@ -77,9 +77,9 @@ def scan(
     Returns
     -------
     polars.LazyFrame
-        The selected columns as stored, plus ``n_<view>_<collection>`` (number of
-        objects before truncation; none for ``Event``, which has one entry per event) and
-        ``process`` (``pl.Enum``).
+        The selected columns as stored, plus ``n_<collection>`` (number of objects
+        before truncation) for every collection stored as lists, and ``process``
+        (``pl.Enum``).
 
     Raises
     ------
@@ -296,7 +296,7 @@ def _select_exprs(
     for g, cols in groups.items():
         k = max_entries.get(g) if by_dict else max_entries
         lists = [c for c in cols if isinstance(schema[c], pl.List)]
-        if lists and g != "Event":  # Event_* are one-entry lists: n_Event would always be 1
+        if lists:
             exprs.append(pl.col(lists[0]).list.len().alias(f"n_{g}"))
         exprs += [pl.col(c).list.head(k) if k and c in lists else pl.col(c) for c in cols]
     return exprs
