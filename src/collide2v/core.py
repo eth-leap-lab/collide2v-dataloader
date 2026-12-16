@@ -2,6 +2,7 @@
 
 from functools import cache
 from importlib.resources import files
+import math
 from numbers import Real
 import os
 import random
@@ -132,15 +133,16 @@ def scan(
     if isinstance(processes, str) or isinstance(collections, str):
         raise TypeError("processes and collections must be lists of str")
     if n_events is not None:
-        n_events = _whole(n_events, "n_events")
+        n_events = _whole(n_events, "n_events", lo=1)
     if counts is not None:
-        counts = {p: _whole(n, f"counts[{p!r}]") for p, n in dict(counts).items()}
+        counts = {p: _whole(n, f"counts[{p!r}]", lo=0) for p, n in dict(counts).items()}
     if isinstance(max_entries_per_event, dict):
         max_entries_per_event = {
-            c: _whole(k, f"max_entries_per_event[{c!r}]") for c, k in max_entries_per_event.items()
+            c: _whole(k, f"max_entries_per_event[{c!r}]", lo=1)
+            for c, k in max_entries_per_event.items()
         }
     elif max_entries_per_event is not None:
-        max_entries_per_event = _whole(max_entries_per_event, "max_entries_per_event")
+        max_entries_per_event = _whole(max_entries_per_event, "max_entries_per_event", lo=1)
     seed = _whole(seed, "seed")
     man = _manifest(source, dataset_version)
     want = _resolve_counts(
@@ -258,12 +260,13 @@ def _schema(source: Source, dataset_version: str) -> pl.Schema:
     return pl.scan_parquet(man["path"][0]).collect_schema()
 
 
-def _whole(x: object, name: str) -> int:
-    """`x` as an int if it is a whole number (``1e3`` is fine, ``2.5`` and ``"3"`` are not)."""
+def _whole(x: object, name: str, lo: int | None = None) -> int:
+    """`x` as an int if it is a whole number >= `lo` (``1e3`` is fine, ``2.5`` and ``"3"`` not)."""
     if isinstance(x, bool) or not isinstance(x, Real):
         raise TypeError(f"{name} must be a whole number, got {x!r}")
-    if not float(x).is_integer():
-        raise ValueError(f"{name} must be a whole number, got {x!r}")
+    if not float(x).is_integer() or (lo is not None and x < lo):  # nan and inf fail is_integer
+        bound = "" if lo is None else f" >= {lo}"
+        raise ValueError(f"{name} must be a whole number{bound}, got {x!r}")
     return int(x)
 
 
@@ -289,20 +292,20 @@ def _select_exprs(
             raise ValueError(f"unknown collections {missing}; see list_collections()")
         groups = {g: groups[g] for g in collections}
 
-    by_dict = isinstance(max_entries, dict)
-    if by_dict and (unknown := sorted(set(max_entries) - groups.keys())):
+    if not isinstance(max_entries, dict):
+        max_entries = dict.fromkeys(groups, max_entries)
+    elif unknown := sorted(set(max_entries) - groups.keys()):
         raise ValueError(f"max_entries_per_event keys {unknown} are not selected collections")
-    limits = max_entries.values() if by_dict else [] if max_entries is None else [max_entries]
-    if any(k < 1 for k in limits):
-        raise ValueError("max_entries_per_event must be >= 1")
 
     exprs = []
     for g, cols in groups.items():
-        k = max_entries.get(g) if by_dict else max_entries
+        k = max_entries.get(g)
         lists = [c for c in cols if isinstance(schema[c], pl.List)]
         if lists:
             exprs.append(pl.col(lists[0]).list.len().alias(f"n_{g}"))
-        exprs += [pl.col(c).list.head(k) if k and c in lists else pl.col(c) for c in cols]
+        exprs += [
+            pl.col(c).list.head(k) if k is not None and c in lists else pl.col(c) for c in cols
+        ]
     return exprs
 
 
@@ -347,14 +350,12 @@ def _resolve_counts(
     if missing := [p for p, v in w.items() if v is None]:
         warnings.warn(f"skipping processes without a cross section: {missing}", stacklevel=3)
         w = {p: v for p, v in w.items() if v is not None}
-    if not w or min(w.values()) < 0 or sum(w.values()) <= 0:
-        raise ValueError("counts/weights must be non-negative, with at least one process > 0")
+    if not w or not all(0 <= v < math.inf for v in w.values()) or sum(w.values()) <= 0:
+        raise ValueError("counts/weights must be finite and >= 0, with at least one > 0")
 
     if counts is not None:
         want = w
     else:
-        if n_events < 1:
-            raise ValueError("n_events must be >= 1")
         total = sum(w.values())
         q = {p: n_events * v / total for p, v in w.items()}
         want = {p: int(x) for p, x in q.items()}
