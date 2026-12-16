@@ -8,3 +8,4 @@ build/
 .ipynb_checkpoints/
 *.parquet
 !src/collide2v/data/*.parquet
+benchmarks/results/
