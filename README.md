@@ -22,15 +22,17 @@ This repo provides `collide2v`, a small Python package to select, mix and stream
 ## Install
 
 Needs Python ≥ 3.11; the only dependency is `polars>=2.2`. Reading the data needs the CERN EOS
-mount and read access to the `foundational-model-dataset` project.
+mount and read access to the `foundational-model-dataset` project (without it only
+`list_processes` works).
 
 For now the package is on TestPyPI only:
 
 ```bash
 pip install --pre --index-url https://test.pypi.org/simple/ \
     --extra-index-url https://pypi.org/simple/ collide2v              # or "collide2v[notebooks]"
-pip install -e ".[notebooks]"                                         # from a clone
 ```
+
+From a clone: `pip install -e ".[notebooks]"`.
 
 The `notebooks` extra adds JupyterLab and numpy for the tutorial.
 
@@ -55,8 +57,8 @@ lf = collide2v.scan(
 df = lf.collect()                                  # in memory
 for batch in lf.collect_batches(chunk_size=1000):  # streamed
     ...
-lf.sink_parquet("subset.parquet")                  # one local file
-lf.sink_parquet(                                   # sharded, bounded memory
+lf.sink_parquet("subset.parquet", row_group_size=500)  # one local file
+lf.sink_parquet(                                   # sharded
     pl.PartitionBy("out/", max_rows_per_file=1000), row_group_size=500, mkdir=True
 )
 ```
@@ -86,7 +88,9 @@ is planned.
 - **Streaming several processes.** The processes are interleaved with Polars' streaming
   `merge_sorted`, which reads well ahead of its output: the first batch comes late, and without
   `max_entries_per_event` memory grows with the number of events (about 11 GB for 100k events of
-  `L1T_PUPPIPart`). Smaller morsels bring the first batch earlier at no cost in throughput:
+  `L1T_PUPPIPart`). The same holds for sinks, so pass a `row_group_size` (e.g. 500): without it
+  the writer's memory grows with the output, even with `interleave=False`. Smaller morsels bring
+  the first batch earlier at no cost in throughput:
 
   ```python
   with pl.Config(streaming_chunk_size=250):  # must wrap the loop: read when the query starts
@@ -97,8 +101,8 @@ is planned.
   With truncated collections, most of the memory is row-group prefetch; for long streams the
   undocumented Polars setting `POLARS_ROW_GROUP_PREFETCH_SIZE=4` can lower it (lower values slow
   reads down). If you do not need mixed batches, `scan(..., interleave=False)` returns the
-  processes one after another and needs far less memory (about 1 GB streaming 100k untruncated
-  events in batches). Its prefixes are not mixed, so do not split it with `head`/`slice`.
+  processes one after another and needs far less memory when streaming batches (about 1 GB for
+  100k untruncated events). Its prefixes are not mixed, so do not split it with `head`/`slice`.
 - **`L1T_PUPPIPart` has a fixed length.** In v2.0 every event stores exactly 1000 candidates,
   including those PUPPI rejected (`PuppiW` = 0), so `n_L1T_PUPPIPart` is always 1000.
 - **`Event_Number` is not unique.** It repeats across files of the same process, so do not use it

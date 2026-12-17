@@ -43,6 +43,7 @@ def test_counts_pass_through() -> None:
         ((None, 5, {"a": 0}, None), "at least one"),
         (({"a": 101}, None, None, None), "requested > available"),
         ((None, 5, None, ["a", "b", "a"]), "duplicate processes"),
+        ((None, 5, None, []), "processes is empty"),
     ],
     ids=[
         "both",
@@ -54,6 +55,7 @@ def test_counts_pass_through() -> None:
         "all-zero",
         "too-many",
         "duplicate",
+        "empty-processes",
     ],
 )
 def test_invalid_sizing_raises(args: tuple, match: str) -> None:

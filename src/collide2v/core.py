@@ -67,7 +67,7 @@ def scan(
         processes in the interleaved output.
     interleave : bool, default True
         Interleave the processes (see Notes). With ``False`` the processes follow one
-        another, which streams with less memory and gives the first batch sooner, but a
+        another, which streams batches with less memory and gives the first batch sooner, but a
         prefix of the output is no longer mixed: do not split it with ``head``/``slice``.
     dataset_version : str, default "collide2v_v2.0"
         Dataset version to read (the ``dataset_version`` entry of the file metadata). Some
@@ -104,7 +104,8 @@ def scan(
     train/test split. Separate calls to `scan` can overlap. The interleave uses Polars'
     streaming ``merge_sorted``, which in Polars 2.2 reads far ahead of its output:
     streamed, the first batch comes late, and without `max_entries_per_event` memory
-    grows with the number of events.
+    grows with the number of events. When sinking, pass ``row_group_size`` (e.g. 500) to
+    ``sink_parquet``; otherwise the writer's memory grows with the output.
 
     Events are selected at file granularity. For each process, `seed` fixes a random
     order of its files, and events are taken in that order. A larger count gives a
@@ -193,6 +194,7 @@ def list_collections(*, dataset_version: str = DEFAULT_DATASET_VERSION) -> pl.Da
 
     The names are what `scan` accepts in ``collections``. Columns are named
     ``{collection}_{variable}``, e.g. ``L1T_PUPPIPart_PT`` or ``Vertex_X``.
+    Reads one Parquet footer, so it needs the CERN EOS mount.
 
     Parameters
     ----------
@@ -334,6 +336,8 @@ def _resolve_counts(
                 "cross sections are work in progress and in part wrong (proof of principle)",
                 stacklevel=3,
             )
+        if processes is not None and not processes:
+            raise ValueError("processes is empty")
         if processes is not None and (dup := _duplicates(processes)):
             raise ValueError(f"duplicate processes {dup}")
         xs = dict(procs_df.select("process", "xsec_pb").iter_rows())

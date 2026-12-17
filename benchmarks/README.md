@@ -51,7 +51,8 @@ downstream. Reading all columns costs about 20× more than one collection.
 ### Streaming 100k events
 
 One collection, six processes. `collect_batches(chunk_size=1000)` consumed in a loop, or
-`sink_parquet` to local disk. "First batch" is the time until the loop gets its first batch.
+`sink_parquet` to local disk with the default row group size (a `row_group_size` such as 500
+lowers the writer's memory; not benchmarked yet). "First batch" is the time until the loop gets its first batch.
 
 | How | `max_entries_per_event` | `streaming_chunk_size` | Wall time | First batch | Memory |
 |---|---|---|---|---|---|

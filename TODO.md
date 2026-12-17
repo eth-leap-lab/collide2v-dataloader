@@ -42,7 +42,10 @@
   Parquet turns out too slow.
 
 ## Infra
-- [ ] CI: EOS tests and the notebook on a machine with EOS; publish on tags.
+- [ ] CI: EOS tests and the notebook on a machine with EOS.
+- [ ] Benchmark the sinks with `row_group_size=500`, and add it to the `benchmarks/loader.py` sinks.
+- [ ] Publish from CI with trusted publishing (OIDC) on version tags. Not urgent: alphas go up by
+  hand with `uv publish`; maybe only for the first stable release.
 - [ ] Tests on a synthetic dataset (tiny Parquet files with the real naming, two versions, own
   manifest): columns, order and prefix mix, streaming vs `collect`, `list_*`, `pad_to_rect`,
   the remaining validation errors.
