@@ -60,12 +60,23 @@ def test_the_source_honours_the_batch_size_hint(monkeypatch: pytest.MonkeyPatch)
     assert max(sizes) == 3
 
 
-def test_batch_length_follows_the_row_size(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Narrow rows give long batches, wide rows keep STEP; Polars' hint caps both."""
-    monkeypatch.setattr(_interleave, "BATCH_BYTES", 8000)
-    narrow = pl.DataFrame({"x": pl.int_range(100, eager=True)})  # 8 bytes per row
-    wide = pl.DataFrame({"x": [list(range(1000))] * 100})  # 8 kB per row
-    assert _interleave._step(narrow, None) == 1000
-    assert _interleave._step(narrow, 300) == 300
-    assert _interleave._step(wide, None) == _interleave.STEP
-    assert _interleave._step(wide, 3) == 3
+@pytest.mark.parametrize(
+    ("batch_bytes", "hint", "sizes"),
+    [
+        (10**9, None, [1000, 49_000]),  # narrow rows: one long batch after the first
+        (1, None, [1000] * 50),  # wide rows: STEP
+        (10**9, 300, [300] * 166 + [200]),  # Polars' hint caps both
+        (1, 300, [300] * 166 + [200]),
+    ],
+)
+def test_batch_length_follows_the_row_size(
+    monkeypatch: pytest.MonkeyPatch, batch_bytes: int, hint: int | None, sizes: list[int]
+) -> None:
+    monkeypatch.setattr(_interleave, "BATCH_BYTES", batch_bytes)
+    seen = {}
+    monkeypatch.setattr(
+        _interleave, "register_io_source", lambda source, **kw: seen.setdefault("source", source)
+    )
+    parts = [_interleave.Part("a", 30_000, 1, []), _interleave.Part("b", 20_000, 2, [])]
+    _interleave.interleave(parts, pl.Schema({"x": pl.Int64}), [], pl.Enum(["a", "b"]))
+    assert [len(df) for df in seen["source"](["process"], None, None, hint)] == sizes

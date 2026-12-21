@@ -8,12 +8,15 @@ reproduce row for row.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 import pickle
+import signal
+import threading
+import time
 
 import polars as pl
 from polars.testing import assert_frame_equal
-import pyarrow.parquet as pq
 import pytest
 
 from collide2v import _interleave, core
@@ -143,33 +146,25 @@ def test_streaming_and_in_memory_equal_collect(case: dict) -> None:
 
 
 @pytest.mark.parametrize(
-    ("batch_bytes", "read_bytes", "group_bytes", "step"),
+    ("batch_bytes", "read_bytes", "step"),
     [
-        (300, 0, 0, 7),
-        (10**9, 0, 10**9, 7),
-        (0, 3000, 0, 7),
-        (0, 0, 0, 50),
-        (3000, 0, 10**9, 50),
-        (0, 3000, 300, 50),
-        (0, 10**9, 0, 50),
-        (0, 10**9, 10**9, 50),
+        (300, 0, 7),
+        (10**9, 0, 7),
+        (0, 3000, 7),
+        (0, 0, 50),
+        (3000, 0, 50),
+        (0, 3000, 50),
+        (0, 10**9, 50),
     ],
 )
 def test_batch_and_read_size_change_nothing(
-    case: dict,
-    batch_bytes: int,
-    read_bytes: int,
-    group_bytes: int,
-    step: int,
-    monkeypatch: pytest.MonkeyPatch,
+    case: dict, batch_bytes: int, read_bytes: int, step: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Batches of 7 rows to as long as Polars allows, reads of one row group to all, a file
-    handle per row group or per read, and row groups larger (read in pieces) or smaller than
-    STEP (read several at once), agree."""
+    """Batches of 7 rows to as long as Polars allows, reads of one row group to all, and row
+    groups larger (read in pieces) or smaller than STEP (read several at once), agree."""
     df = core.scan(**case).collect()
     monkeypatch.setattr(_interleave, "BATCH_BYTES", batch_bytes)
     monkeypatch.setattr(_interleave, "READ_BYTES", read_bytes)
-    monkeypatch.setattr(_interleave, "GROUP_BYTES", group_bytes)
     monkeypatch.setattr(_interleave, "STEP", step)
     lf = core.scan(**case)
     assert_frame_equal(lf.collect(), df)
@@ -242,10 +237,11 @@ def test_queries_match_collect_then_query(query) -> None:
     assert_frame_equal(query(lf).collect(), query(lf.collect().lazy()).collect())
 
 
-def test_one_row_group_at_a_time_in_the_pool_is_enough(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Reads wait in the pool for their row groups; with one spare thread they still finish."""
+def test_one_thread_per_pool_is_enough(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reads wait for their row groups, in a pool of their own; one thread each still finishes."""
     df = core.scan(n_events=120).collect()
-    monkeypatch.setattr(_interleave, "GROUP_READS", 1)
+    monkeypatch.setattr(_interleave, "_READS", ThreadPoolExecutor(1))
+    monkeypatch.setattr(_interleave, "_GROUPS", ThreadPoolExecutor(1))
     monkeypatch.setattr(_interleave, "READ_BYTES", 10**9)
     monkeypatch.setattr(_interleave, "STEP", 50)
     assert_frame_equal(core.scan(n_events=120).collect(), df)
@@ -273,10 +269,10 @@ def test_row_groups_come_in_order_and_large_ones_in_pieces(
     monkeypatch.setattr(_interleave, "FILE_BYTES", 0)
     files = dataset.filter(process="ggHbb")  # row groups of 40, 10, 10, 10, 10, 10, 10, ...
     part = _interleave.Part("ggHbb", 140, 0, list(files.select("path", "n_events").iter_rows()))
-    buf = _interleave._Buffer(part, 0, [pl.col("Event_Number")], ThreadPoolExecutor(4))
+    buf = _interleave._Buffer(part, 0, [pl.col("Event_Number")], 1)
     buf.rows, buf.left = rows, left
     tables = []
-    for t in buf._frames(part.files, ["Event_Number"]):
+    for t in buf._frames(part.files, ["Event_Number"], 1):
         assert len(t) <= max(step, rows + step)
         tables.append(t)
         buf.left -= len(t)  # as `_read` does
@@ -299,32 +295,14 @@ def test_whole_files_when_a_file_of_every_process_is_small(
     monkeypatch.setattr(_interleave, "FILE_BYTES", file_bytes)
     files = dataset.filter(process="ggHbb")  # row groups of 40, 10, 10, 10, 10, 10, 10, ...
     part = _interleave.Part("ggHbb", 140, 0, list(files.select("path", "n_events").iter_rows()))
-    buf = _interleave._Buffer(part, 0, [pl.col("Event_Number")], ThreadPoolExecutor(4), procs)
+    buf = _interleave._Buffer(part, 0, [pl.col("Event_Number")], procs)
     buf.left = 140
-    sizes = [len(t) for t in buf._frames(part.files, ["Event_Number"])]
+    sizes = [len(t) for t in buf._frames(part.files, ["Event_Number"], procs)]
     if whole:
         assert sizes == files["n_events"].to_list()
     else:
         assert len(sizes) > len(files)
     assert sum(sizes) == files["n_events"].sum()
-
-
-@pytest.mark.parametrize("group_bytes", [0, 1, 300, 10**9])
-def test_row_groups_share_a_handle_up_to_group_bytes(
-    dataset: pl.DataFrame, monkeypatch: pytest.MonkeyPatch, group_bytes: int
-) -> None:
-    """Consecutive row groups are read on one file handle until they hold GROUP_BYTES."""
-    monkeypatch.setattr(_interleave, "GROUP_BYTES", group_bytes)
-    metas = [pq.ParquetFile(path).metadata for path in dataset.filter(process="ggHbb")["path"]]
-    meta = max(metas, key=lambda m: m.num_row_groups)
-    groups = range(1, meta.num_row_groups)
-    assert len(groups) > 1
-    runs = _interleave._runs(meta, ["Event_Number", "L1T_MET_PT"], groups)
-    assert [i for r in runs for i in r] == list(groups)
-    if group_bytes <= 1:
-        assert all(len(r) == 1 for r in runs)
-    if group_bytes == 10**9:
-        assert runs == [groups]
 
 
 def test_two_scans_in_one_query() -> None:
@@ -337,6 +315,29 @@ def test_stopping_a_batch_loop_early() -> None:
         if i == 2:
             break
     assert core.scan(n_events=160).collect().height == 160
+
+
+def test_reads_stop_when_the_scan_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A closed scan (a loop left early, or Ctrl-C) starts no new reads."""
+    done = []
+    read = _interleave._Buffer._read
+
+    def slow_read(self: _interleave._Buffer) -> pl.DataFrame:
+        time.sleep(0.05)
+        done.append(df := read(self))
+        return df
+
+    monkeypatch.setattr(_interleave._Buffer, "_read", slow_read)
+    counts = {"minbias": 240, "ggHbb": 140}  # 10 files
+    core.scan(counts=counts).collect()
+    full = len(done)
+    for i, _ in enumerate(core.scan(counts=counts).collect_batches(chunk_size=5)):
+        if i == 0:
+            break
+    time.sleep(0.5)
+    after = len(done) - full
+    time.sleep(0.5)
+    assert len(done) - full == after < full
 
 
 @pytest.mark.parametrize(("read_bytes", "step"), [(0, 7), (10**9, 7), (0, 50), (10**9, 50)])
@@ -392,3 +393,39 @@ def test_scan_can_be_pickled() -> None:
     """A spawned DataLoader worker gets the LazyFrame by pickle; the IO source needs cloudpickle."""
     lf = core.scan(n_events=60, seed=4)
     assert_frame_equal(pickle.loads(pickle.dumps(lf)).collect(), lf.collect())
+
+
+def _seconds_to_interrupt(consume, lf: pl.LazyFrame) -> float | None:
+    """Seconds until `consume(lf)` raises KeyboardInterrupt after a SIGINT at 0.1 s, or None."""
+    threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGINT)).start()
+    start, raised = time.perf_counter(), None
+    for _ in range(3):
+        # Polars and Python both act on the signal, so `collect` raises a second
+        # KeyboardInterrupt, possibly while the first is handled: catch both
+        try:
+            try:
+                if raised is not None:
+                    time.sleep(0.05)
+                    return raised
+                consume(lf)
+                return None
+            except KeyboardInterrupt:
+                raised = raised or time.perf_counter() - start
+        except KeyboardInterrupt:
+            raised = raised or time.perf_counter() - start
+    return raised
+
+
+@pytest.mark.parametrize(
+    "consume",
+    [pl.LazyFrame.collect, lambda lf: list(lf.collect_batches())],
+    ids=["collect", "batches"],
+)
+def test_ctrl_c_raises_while_reads_are_slow(monkeypatch: pytest.MonkeyPatch, consume) -> None:
+    """Polars acts on Ctrl-C only when the source yields, and swallows it if Python code runs
+    while it closes the source: it must raise within about a second during a slow read."""
+    read = _interleave._Buffer._read
+    monkeypatch.setattr(_interleave._Buffer, "_read", lambda self: time.sleep(2) or read(self))
+    lf = core.scan(n_events=120)
+    for _ in range(20):
+        assert _seconds_to_interrupt(consume, lf) < 1
