@@ -24,6 +24,8 @@ the same arguments give the same events in the same order.
 ### Other
 - New dependencies: `pyarrow>=15`, to read row groups, and `cloudpickle`, so that a scan can be
   pickled (e.g. for `spawn` workers).
+- Documentation website with the API reference, the tutorial and this changelog:
+  <https://eth-leap-lab.github.io/collide2v-dataloader/>.
 - README caveats on memory, processes stored in one row group per file, and Ctrl-C.
 - CI runs weekly against the latest Polars and PyArrow, and tests the lowest supported PyArrow.
 

@@ -9,3 +9,6 @@ build/
 *.parquet
 !src/collide2v/data/*.parquet
 benchmarks/results/
+docs/_build/
+docs/generated/
+docs/jupyter_execute/

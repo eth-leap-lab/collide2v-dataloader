@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/eth-leap-lab/collide2v-dataloader/actions/workflows/ci.yml/badge.svg)](https://github.com/eth-leap-lab/collide2v-dataloader/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/eth-leap-lab/collide2v-dataloader/blob/main/LICENSE)
+[![Docs](https://img.shields.io/badge/docs-online-blue.svg)](https://eth-leap-lab.github.io/collide2v-dataloader/)
 [![Polars](https://img.shields.io/badge/built%20with-Polars-CD792C?logo=polars&logoColor=white)](https://pola.rs)
 
 This repo provides `collide2v`, a small Python package to select, mix and stream events from the
@@ -114,6 +115,7 @@ will be supported once the dataset is available there.
 ```bash
 uv sync --all-extras
 uv run pre-commit install
+uv run --group docs sphinx-build -W docs docs/_build  # the docs, as on the website
 # rebuild the manifest after the data changes:
 uv run scripts/build_manifest.py /eos/project/f/foundational-model-dataset/samples/production_final
 ```
