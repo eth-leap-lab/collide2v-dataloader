@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = ["polars>=2.2,<3"]
+dependencies = ["polars>=2.2,<3", "pyarrow>=15", "cloudpickle"]
 keywords = ["particle physics", "dataset", "polars", "machine learning"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -33,13 +33,11 @@ notebooks = [
 [dependency-groups]
 dev = [
     "pre-commit>=4.7.0",
-    "pyarrow>=26.0.1",
     "pytest>=9",
     "ruff>=0.17.7",
 ]
 bench = [
     "matplotlib>=3.10",
-    "pyarrow>=26.0.1",
 ]
 
 [[tool.uv.index]]

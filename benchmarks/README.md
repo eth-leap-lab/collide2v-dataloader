@@ -4,8 +4,8 @@ These scripts measure how fast `collide2v` reads COLLIDE-2V from EOS. They are n
 package and need the EOS mount (`/eos/project/f/foundational-model-dataset`). Only
 `collide2v_v2.0` files are read.
 
-All results were measured on a Kubernetes pod with 22 CPU cores and 90 GB of memory, with the EOS
-FUSE mount, Python 3.14 and Polars 2.2. Keep in mind:
+Unless a section says otherwise, results were measured on a Kubernetes pod with 22 CPU cores and
+90 GB of memory, with the EOS FUSE mount, Python 3.14 and Polars 2.2. Keep in mind:
 
 - Reads from EOS are mostly limited by I/O, and EOS is shared: wall times vary between runs by up
   to an order of magnitude. Bytes read and memory are stable.
@@ -32,7 +32,8 @@ quick look at the data, a validation split, or a mix of many processes with few 
 
 Common uses of `collide2v.scan`: six processes (ggHbb, ggHgammagamma, minbias, QCD_HT250to500,
 ZJetsToQQ, semileptonic tt) in a flat mix, reading either one collection (`L1T_PUPPIPart`) or all
-columns, with or without `max_entries_per_event=128`.
+columns, with or without `max_entries_per_event=128`. All sections except
+[Interleave](#interleave) were measured with 0.1.0a1 and are not re-measured yet.
 
 ### Collecting 10k events
 
@@ -48,42 +49,45 @@ columns, with or without `max_entries_per_event=128`.
 Truncation does not reduce the bytes read (whole lists are still decoded), but it saves time and memory
 downstream. Reading all columns costs about 20× more than one collection.
 
-### Streaming 100k events
+### Interleave
 
-One collection, six processes. `collect_batches(chunk_size=1000)` consumed in a loop, or
-`sink_parquet` to local disk with the default row group size (a `row_group_size` such as 500
-lowers the writer's memory; not benchmarked yet). "First batch" is the time until the loop gets its first batch.
+Cold reads with `scan` in 0.1.0a2: six processes as above, one collection, untruncated, batches
+of 1000 events, unless noted.
 
-| How | `max_entries_per_event` | `streaming_chunk_size` | Wall time | First batch | Memory |
-|---|---|---|---|---|---|
-| batches | 128 | default | 20 s (15–21) | 19.7 s | 2.0 GB |
-| batches | 128 | 250 | 15 s (9–16) | 14.5 s | 2.0 GB |
-| batches | none | default | 22 s (19–28) | 19.1 s | 10.9 GB |
-| batches | none | 250 | 14 s (12–16) | 11.5 s | 9.3 GB |
-| sink | 128 | default | 10 s (9–11) | – | 2.2 GB |
-| sink | none | default | 24 s (21–28) | – | 13.3 GB |
+| Case | Events | Runs | Wall time | First batch | Memory | Read |
+|---|---|---|---|---|---|---|
+| batches | 100k | 9 | 13 s (9–47) | 5.9 s | 3.8 GB | 1.1 GB |
+| sink | 100k | 9 | 17 s (10–44) | – | 4.3 GB | 1.1 GB |
+| shards | 100k | 9 | 20 s (9–34) | – | 4.4 GB | 1.2 GB |
+| collect | 100k | 9 | 16 s (7–38) | – | 6.8 GB | 1.1 GB |
+| batches, truncated at 128 | 100k | 9 | 14 s (8–22) | 6.7 s | 2.0 GB | 1.1 GB |
+| sink, truncated at 128 | 100k | 9 | 17 s (9–26) | – | 2.0 GB | 1.1 GB |
+| collect, truncated at 128 | 100k | 9 | 16 s (8–56) | – | 2.0 GB | 1.1 GB |
+| batches, 5 HH processes | 30k | 3 | 3.5 s (3.0–4.0) | 3.4 s | 3.2 GB | 0.56 GB |
+| batches, 5 HH processes, truncated at 128 | 30k | 3 | 3.0 s (2.9–22.9) | 2.9 s | 1.9 GB | 0.57 GB |
+| batches, scalar columns | 1M | 3 | 20 s (18–21) | 1.0 s | 0.9 GB | 0.07 GB |
+| collect, scalar columns | 1M | 3 | 18 s (18–19) | – | 1.1 GB | 0.07 GB |
+| `head(10)`, 52 processes | 10 | 3 | 0.6 s (0.4–1.7) | – | 1.4 GB | 0.13 GB |
+| batches, 52 processes | 520k | 3 | 31 s (18–32) | 5.0 s | 11.2 GB | 5.9 GB |
+| batches, all columns, 2 processes | 20k | 3 | 38 s (37–46) | 28 s | 11.8 GB | 4.4 GB |
+| batches, all columns, 2 processes, truncated at 128 | 20k | 6 | 143 s (31–441) | 32 s | 9.8 GB | 4.4 GB |
 
-The first batch arrives only shortly before the last: Polars' streaming `merge_sorted`, which
-interleaves the processes, reads far ahead of its output (see the caveat in the main README).
-A smaller `streaming_chunk_size` brings it forward somewhat. Without truncation, memory grows with
-the output size.
+Sinks write `row_group_size=500`; shards use `pl.PartitionBy(..., max_rows_per_file=1000)`.
+Scalar columns are `Event`, `L1T_MET` and `FullReco_MET` of six other processes (minbias,
+QCD_HT500to700, ZJetsTobb, hadronic tt, WJetsToQQ, gamma).
 
-Without the interleave (`interleave=False`, a separate run on other files, with the interleaved
-cases repeated for comparison):
+Memory grows with the number of processes and the width of the selection, not with the number of
+events. Wall times vary a lot between runs: the same case had medians up to 3× apart on two
+machines. With the files in the page cache, the 100k-event cases take about 1 s.
 
-| How | `max_entries_per_event` | `interleave` | Wall time | First batch | Memory |
-|---|---|---|---|---|---|
-| batches | 128 | True | 14 s (9–15) | 13.2 s | 1.9 GB |
-| batches | 128 | False | 15 s (13–15) | 2.3 s | 1.1 GB |
-| batches | none | True | 21 s (19–35) | 16.4 s | 10.8 GB |
-| batches | none | False | 18 s (14–20) | 2.5 s | 1.3 GB |
-| sink | 128 | True | 12 s (11–13) | – | 2.1 GB |
-| sink | 128 | False | 18 s (17–19) | – | 1.8 GB |
-| sink | none | True | 24 s (22–26) | – | 13.0 GB |
-| sink | none | False | 17 s (14–18) | – | 7.9 GB |
+Batches of one collection from six other processes (QCD_HT1000to2000, QCD_HT700to1000,
+ZJetsTocc, ZJetsTovv, leptonic tt, WJetsToLNu):
 
-Without the interleave the first batch comes right away and streaming memory stays at about 1 GB
-even untruncated; total time is about the same.
+| Events | Runs | Wall time | Events/s | First batch | Memory | Read |
+|---|---|---|---|---|---|---|
+| 100k | 3 | 17 s (10–23) | 6,000 | 14 s | 3.2 GB | 1.1 GB |
+| 300k | 3 | 43 s (37–44) | 7,000 | 10 s | 4.2 GB | 3.4 GB |
+| 1M | 3 | 135 s (128–136) | 7,400 | 6.1 s | 4.9 GB | 11.3 GB |
 
 ### Other cases
 
@@ -108,6 +112,16 @@ uv run --group bench benchmarks/rowgroups.py   # about 20 min
 uv run benchmarks/loader.py                    # about 30 min
 uv run --group bench benchmarks/plot.py
 ```
+
+The interleave tables were measured with Python 3.12, Polars 2.2.0 and 124 Polars threads on two
+Kubernetes pods with the EOS FUSE mount (62 cores and 750 GB; 190 cores and 1.5 TB), with other
+jobs on the same hosts. The six-process rows pool both pods; the others are from the 62-core pod,
+and the event-count table from the 190-core pod. They used a separate harness (not in this
+repository) that runs the cases of `loader.py` in fresh processes. About 40% of the files of a
+run had been read on the pod before and were dropped from its page cache first; EOS may still
+have held them in its own cache. Memory is the peak resident memory (`VmHWM`). The truncated
+all-columns row was measured later, when EOS was slower; its wall times do not compare with the
+other rows.
 
 `--quick` runs a smaller version and writes to separate files. `--seed` picks other files, so
 that a second run reads cold files again. Results are appended to `benchmarks/results/*.jsonl`
