@@ -15,6 +15,9 @@ from collide2v import _interleave
 
 EOS_ROOT = "/eos/project/f/foundational-model-dataset/samples/production_final"
 DEFAULT_DATASET_VERSION = "collide2v_v2.0"
+# warn above this many processes x collections in an interleave: 52 x one particle collection
+# and 2 x all 33 collections took about 12 GB each; 52 x all is estimated at 90 to 155 GB
+MEMORY_WARN = 64
 
 
 def scan(
@@ -107,7 +110,8 @@ def scan(
     `scan` can overlap. The interleave reads each process a whole file (few processes or
     narrow columns) or a few row groups (about 1000 events each in most files) at a time and
     the next ones in the background, so its memory grows with the number of processes and the
-    selected columns, not with the number of events. When sinking, pass
+    selected columns, not with the number of events (about 12 GB for 52 processes and one
+    particle collection; it warns above 64 processes x collections). When sinking, pass
     ``row_group_size`` (e.g. 500) to ``sink_parquet``; otherwise the writer's memory grows
     with the output.
 
@@ -161,6 +165,14 @@ def scan(
     want = {p: n for p, n in want.items() if n > 0}
     if not interleave or len(want) == 1:
         return pl.concat([_process_frame(man, exprs, p, n, seed) for p, n in want.items()])
+    n_coll = len(_collections(schema) if collections is None else collections)
+    if len(want) * n_coll > MEMORY_WARN:
+        warnings.warn(
+            f"interleaving {len(want)} processes x {n_coll} collections can take a lot of "
+            "memory; read fewer processes or collections, or pass interleave=False if the "
+            "processes need not be mixed",
+            stacklevel=2,
+        )
     parts = []
     for p, n in want.items():
         f, salt = _files(man, p, n, seed)
