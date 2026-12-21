@@ -2,7 +2,7 @@
 
 import polars as pl
 
-from collide2v.core import _u01
+from collide2v._interleave import _u01
 
 
 def test_u01_golden_values() -> None:

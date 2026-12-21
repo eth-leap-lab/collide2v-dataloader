@@ -11,6 +11,8 @@ import warnings
 
 import polars as pl
 
+from collide2v import _interleave
+
 EOS_ROOT = "/eos/project/f/foundational-model-dataset/samples/production_final"
 DEFAULT_DATASET_VERSION = "collide2v_v2.0"
 
@@ -67,8 +69,8 @@ def scan(
         processes in the interleaved output.
     interleave : bool, default True
         Interleave the processes (see Notes). With ``False`` the processes follow one
-        another, which streams batches with less memory and gives the first batch sooner, but a
-        prefix of the output is no longer mixed: do not split it with ``head``/``slice``.
+        another, so a prefix of the output is no longer mixed: do not split it with
+        ``head``/``slice``.
     dataset_version : str, default "collide2v_v2.0"
         Dataset version to read (the ``dataset_version`` entry of the file metadata). Some
         processes exist only in ``"collide2v_v1.0"``; see `list_processes`.
@@ -101,11 +103,13 @@ def scan(
     With `interleave`, every prefix of the output has the target mix, within about two events
     per process; the order of processes within each round of the mix is random. ``lf.head(n)``
     and ``lf.slice(n)`` therefore give disjoint, correctly mixed parts, e.g. for a
-    train/test split. Separate calls to `scan` can overlap. The interleave uses Polars'
-    streaming ``merge_sorted``, which in Polars 2.2 reads far ahead of its output:
-    streamed, the first batch comes late, and without `max_entries_per_event` memory
-    grows with the number of events. When sinking, pass ``row_group_size`` (e.g. 500) to
-    ``sink_parquet``; otherwise the writer's memory grows with the output.
+    train/test split; ``lf.slice(n)`` still reads the first n events. Separate calls to
+    `scan` can overlap. The interleave reads each process a whole file (few processes or
+    narrow columns) or a few row groups (about 1000 events each in most files) at a time and
+    the next ones in the background, so its memory grows with the number of processes and the
+    selected columns, not with the number of events. When sinking, pass
+    ``row_group_size`` (e.g. 500) to ``sink_parquet``; otherwise the writer's memory grows
+    with the output.
 
     Events are selected at file granularity. For each process, `seed` fixes a random
     order of its files, and events are taken in that order. A larger count gives a
@@ -154,10 +158,14 @@ def scan(
     )
     schema = _schema(dataset_version)
     exprs = _select_exprs(schema, collections, max_entries_per_event)
-    frames = [_process_frame(man, exprs, p, n, seed) for p, n in want.items() if n > 0]
-    if not interleave:
-        return pl.concat(frames).drop("_t")
-    return pl.merge_sorted(frames, key="_t", maintain_order=True).drop("_t")
+    want = {p: n for p, n in want.items() if n > 0}
+    if not interleave or len(want) == 1:
+        return pl.concat([_process_frame(man, exprs, p, n, seed) for p, n in want.items()])
+    parts = []
+    for p, n in want.items():
+        f, salt = _files(man, p, n, seed)
+        parts.append(_interleave.Part(p, n, salt, list(f.select("path", "n_events").iter_rows())))
+    return _interleave.interleave(parts, schema, exprs, man.schema["process"])
 
 
 def list_processes(*, dataset_version: str = DEFAULT_DATASET_VERSION) -> pl.DataFrame:
@@ -371,37 +379,27 @@ def _resolve_counts(
     return want
 
 
-def _process_frame(
-    man: pl.DataFrame, exprs: list[pl.Expr], p: str, n: int, seed: int
-) -> pl.LazyFrame:
-    """Lazy query for `n` events of process `p`, with the interleave key `_t`.
+def _files(man: pl.DataFrame, p: str, n: int, seed: int) -> tuple[pl.DataFrame, int]:
+    """Files of process `p` that hold its first `n` events, and the salt of its interleave key.
 
-    Files are taken in a seeded random order until they hold `n` events. Event i gets
-    _t = (i + u_i) / n with a pseudo-random u_i in [0, 1), so merging processes by _t gives
-    every prefix the target mix, with a random order of processes within each round.
+    Files are taken in a random order fixed by `seed` and `p`, independent of the other
+    processes.
     """
-    rng = random.Random(f"{seed}:{p}")  # per process, independent of the other processes
+    rng = random.Random(f"{seed}:{p}")
     f = man.filter(pl.col("process") == p)
     order = list(range(f.height))
     rng.shuffle(order)
     f = f[order].filter(pl.col("n_events").cum_sum().shift(1, fill_value=0) < n)
+    return f, rng.getrandbits(32)
+
+
+def _process_frame(
+    man: pl.DataFrame, exprs: list[pl.Expr], p: str, n: int, seed: int
+) -> pl.LazyFrame:
+    """Lazy query for the first `n` events of process `p` (see `_files`)."""
+    f, _ = _files(man, p, n, seed)
     return (
-        # n_rows, not .head(n): merge_sorted in scan() blocks slice pushdown into the scan
         pl.scan_parquet(f["path"].to_list(), n_rows=n)
         .select(exprs)
         .with_columns(process=pl.lit(p, man.schema["process"]))
-        .with_row_index("_t")
-        .with_columns((pl.col("_t") + _u01(pl.col("_t"), rng.getrandbits(32))) / n)
     )
-
-
-def _u01(i: pl.Expr, salt: int) -> pl.Expr:
-    """Pseudo-random value in [0, 1) per non-negative integer `i`.
-
-    A murmur3-style integer mix, written out because ``Expr.hash`` can change between Polars
-    versions.
-    """
-    x = (i.cast(pl.UInt64) + salt) % 2**32
-    for shift, mult in ((16, 0x85EBCA6B), (13, 0xC2B2AE35)):
-        x = x.xor(x // 2**shift) * mult % 2**32
-    return x.xor(x // 2**16) / 2**32

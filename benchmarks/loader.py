@@ -9,6 +9,7 @@ Examples
     uv run benchmarks/loader.py
     uv run benchmarks/loader.py --quick --cases collect
     uv run benchmarks/loader.py --seed 1    # other files than the last run, i.e. cold
+    uv run benchmarks/loader.py --cases batches sink --where n=30000 max_entries=None
 """
 
 import argparse
@@ -29,11 +30,13 @@ PROCESSES = [
     "ZJetsToQQ_13TeV-madgraphMLM-pythia8",
     "tt0123j_5f_ckm_LO_MLM_semiLeptonic",
 ]
+# processes whose files have one 10k-event row group
+HH = ["HH_4b", "HH_bbWW", "HH_bbZZ", "HH_bbgammagamma", "HH_bbtautau"]
 COLUMNS = {"one": ["L1T_PUPPIPart"], "all": None}
 
 
 def _scan(case: dict):
-    processes = {"1": PROCESSES[:1], "6": PROCESSES, "all": None}[case["processes"]]
+    processes = {"1": PROCESSES[:1], "6": PROCESSES, "hh": HH, "all": None}[case["processes"]]
     return collide2v.scan(
         n_events=case["n"],
         processes=processes,
@@ -72,13 +75,27 @@ def batches(case: dict) -> dict:
 
 
 def sink(case: dict) -> dict:
+    """One local file, with the row group size the README recommends."""
     lf = _scan(case)
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "out.parquet"
 
         def run() -> dict:
-            lf.sink_parquet(out)
+            lf.sink_parquet(out, row_group_size=500)
             return {"events": _rows(out)}
+
+        return c.measure(run)
+
+
+def shards(case: dict) -> dict:
+    """Local files of 1000 events each, as in the README."""
+    lf = _scan(case)
+    with tempfile.TemporaryDirectory() as d:
+
+        def run() -> dict:
+            target = pl.PartitionBy(f"{d}/", max_rows_per_file=1000)
+            lf.sink_parquet(target, row_group_size=500, mkdir=True)
+            return {"events": _rows(Path(d) / "**/*.parquet")}
 
         return c.measure(run)
 
@@ -108,7 +125,7 @@ def _rows(path: Path) -> int:
     return pl.scan_parquet(path).select(pl.len()).collect().item()
 
 
-FUNCS = {f.__name__: f for f in (build, collect, batches, sink, polars, pad)}
+FUNCS = {f.__name__: f for f in (build, collect, batches, sink, shards, polars, pad)}
 DEFAULT = {
     "n": 10_000,
     "processes": "6",
@@ -122,9 +139,17 @@ DEFAULT = {
 CASES = [
     ("build", {}),
     *(("collect", {"cols": cols, "max_entries": k}) for cols in COLUMNS for k in (128, None)),
-    *(("batches", {"n": 100_000, "max_entries": k}) for k in (128, None)),
+    *(
+        (kind, {"n": n, "max_entries": k})
+        for kind in ("batches", "collect", "sink", "shards")
+        for n in (30_000, 100_000)
+        for k in (128, None)
+    ),
     *(("batches", {"n": 100_000, "max_entries": k, "morsel": 250}) for k in (128, None)),
-    *(("sink", {"n": 100_000, "max_entries": k}) for k in (128, None)),
+    *(
+        (kind, {"n": 30_000, "processes": "hh", "max_entries": None})
+        for kind in ("batches", "collect")
+    ),
     ("collect", {"processes": "1", "max_entries": None}),
     ("polars", {"processes": "1", "max_entries": None}),
     ("collect", {"processes": "all"}),
@@ -142,6 +167,9 @@ SETTINGS = list(DEFAULT)
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--cases", nargs="+", choices=FUNCS, default=list(FUNCS))
+    ap.add_argument(
+        "--where", nargs="+", default=[], metavar="KEY=VALUE", help="only cases with these settings"
+    )
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--threads", type=int, help="POLARS_MAX_THREADS (default: all cores)")
     ap.add_argument("--seed", type=int, default=0, help="change it to read other (cold) files")
@@ -157,6 +185,8 @@ def main() -> None:
             if kind not in args.cases:
                 continue
             case = DEFAULT | over | {"kind": kind}
+            if any(str(case.get(k)) != v for k, v in (w.split("=", 1) for w in args.where)):
+                continue
             case["n"] //= 10 if args.quick else 1
             # a seed per run, case and repetition, so that each case reads other files
             case["seed"] = 10_000 * args.seed + 100 * rep + i

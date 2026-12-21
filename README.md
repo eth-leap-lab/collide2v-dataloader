@@ -21,7 +21,8 @@ This repo provides `collide2v`, a small Python package to select, mix and stream
 
 ## Install
 
-Needs Python ≥ 3.11; the only dependency is `polars>=2.2`. Reading the data needs the CERN EOS
+Needs Python ≥ 3.11; the dependencies are `polars>=2.2`, `pyarrow>=15` (to read the files row
+group by row group) and `cloudpickle` (so that a scan can be pickled, e.g. for `spawn` workers). Reading the data needs the CERN EOS
 mount and read access to the `foundational-model-dataset` project (without it only
 `list_processes` works).
 
@@ -85,24 +86,28 @@ is planned.
 - **Truncation and `ConstituentsIdx`.** Truncating a particle collection with
   `max_entries_per_event` invalidates jet `ConstituentsIdx` entries ≥ N, because they point to
   dropped particles. `fUniqueID`-based `Constituents` stay valid.
-- **Streaming several processes.** The processes are interleaved with Polars' streaming
-  `merge_sorted`, which reads well ahead of its output: the first batch comes late, and without
-  `max_entries_per_event` memory grows with the number of events (about 11 GB for 100k events of
-  `L1T_PUPPIPart`). The same holds for sinks, so pass a `row_group_size` (e.g. 500): without it
-  the writer's memory grows with the output, even with `interleave=False`. Smaller morsels bring
-  the first batch earlier at no cost in throughput:
-
-  ```python
-  with pl.Config(streaming_chunk_size=250):  # must wrap the loop: read when the query starts
-      for batch in lf.collect_batches(chunk_size=1000):
-          ...
-  ```
-
-  With truncated collections, most of the memory is row-group prefetch; for long streams the
-  undocumented Polars setting `POLARS_ROW_GROUP_PREFETCH_SIZE=4` can lower it (lower values slow
-  reads down). If you do not need mixed batches, `scan(..., interleave=False)` returns the
-  processes one after another and needs far less memory when streaming batches (about 1 GB for
-  100k untruncated events). Its prefixes are not mixed, so do not split it with `head`/`slice`.
+- **Memory of the interleave.** To interleave the processes, `scan` reads each process in the
+  background, one read ahead. If a file of every process holds at most 1 GB of the selected
+  columns (uncompressed), as for one collection of up to about seven processes or scalar
+  columns, it reads whole files with Polars. Otherwise it reads a few row groups at a time with
+  PyArrow (about 1000 events each in most files; together about 1 GB decoded, and at least one
+  row group per process). Memory therefore grows with the number of processes and the width of
+  the selected columns, not with the number of events: for untruncated `L1T_PUPPIPart`, about
+  4 GB for six processes and 12 GB for 52; 12 GB for 20k events of two processes with all
+  columns. The first batch comes once the first file of each process is read (5 to 10 s for one
+  collection of six processes) or the first row group (about 5 s for all 52, about 20 s for
+  all columns). If you do not need mixed batches, `scan(..., interleave=False)` returns the
+  processes one after another; its prefixes are not mixed, so do not split it with
+  `head`/`slice`.
+- **Speed.** Cold reads from EOS, medians on a quiet 124-core machine: one collection, six
+  processes, 100k events, about 13 s; all 52 processes, 520k events, about 25 s (0.1.0a1:
+  80 s); all columns of two processes, 20k events, about 45 s. `head(n)` reads only the row
+  groups it needs. EOS timings vary by 2 to 3x from run to run.
+- **Worker processes.** Polars hangs in a child process that is forked after the parent has used
+  Polars, which `scan` already does. Start DataLoader or `multiprocessing` workers with `spawn`
+  or `forkserver` and build the scan inside the worker.
+- **Sinks need `row_group_size`.** Pass a `row_group_size` (e.g. 500) to `sink_parquet`: without
+  it the writer's memory grows with the output, even with `interleave=False`.
 - **`L1T_PUPPIPart` has a fixed length.** In v2.0 every event stores exactly 1000 candidates,
   including those PUPPI rejected (`PuppiW` = 0), so `n_L1T_PUPPIPart` is always 1000.
 - **`Event_Number` is not unique.** It repeats across files of the same process, so do not use it
