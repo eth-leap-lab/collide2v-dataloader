@@ -65,9 +65,10 @@ lf.sink_parquet(                                   # sharded
 
 All arguments are described in `help(collide2v.scan)`. Cuts go after `scan`, e.g.
 `lf.filter(pl.col("n_L1T_JetPuppiAK4") >= 2)`: the counts and the mix then refer to events before
-the cut, so each process keeps its share times its efficiency.
-[`notebooks/tutorial.ipynb`](https://github.com/eth-leap-lab/collide2v-dataloader/blob/main/notebooks/tutorial.ipynb) shows more usage: train/test splits,
-padding to fixed-size arrays and custom object selections.
+the cut. The
+[tutorial](https://github.com/eth-leap-lab/collide2v-dataloader/blob/main/notebooks/tutorial.ipynb)
+shows more usage: train/test splits, fixed-size arrays for a network and
+custom object selections.
 
 ## Data access
 
@@ -100,11 +101,9 @@ will be supported once the dataset is available there.
   `WJetsToLNu_13TeV-madgraphMLM-pythia8` use more memory per process than the others: about
   0.6 GB for one particle collection and 6.8 GB with all columns. A rewrite with 1000-event row
   groups would fix this.
-- **Ctrl-C.** Ctrl-C stops a scan within about a second, also before the first batch. The process
-  can take several more seconds to exit while reads already started finish. With `collect()`,
-  Polars raises a second `KeyboardInterrupt` while the first is handled, so you see two
-  tracebacks. If your code installs its own SIGINT handler after importing Polars (some notebook
-  or training tools do), Polars may notice Ctrl-C only late or not at all.
+- **Ctrl-C** stops a scan within about a second; the process may take a few more seconds to exit.
+  `collect()` shows two tracebacks. A SIGINT handler installed after importing Polars (some
+  notebook or training tools do this) can delay Ctrl-C or block it.
 - **Sinks need `row_group_size`.** Pass a `row_group_size` (e.g. 500) to `sink_parquet`: without
   it the writer's memory grows with the output, even with `interleave=False`.
 - **`Event_Number` is not unique.** It repeats across files of the same process, so do not use it
