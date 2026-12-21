@@ -13,7 +13,10 @@ import polars as pl
 
 from collide2v import _interleave
 
-EOS_ROOT = "/eos/project/f/foundational-model-dataset/samples/production_final"
+# where the files are; COLLIDE2V_DATA_ROOT points to a copy with the same layout
+DATA_ROOT = os.environ.get(
+    "COLLIDE2V_DATA_ROOT", "/eos/project/f/foundational-model-dataset/samples/production_final"
+)
 DEFAULT_DATASET_VERSION = "collide2v_v2.0"
 # warn above this many processes x collections in an interleave: 52 x one particle collection
 # and 2 x all 33 collections took about 12 GB each; 52 x all is estimated at 90 to 155 GB
@@ -239,7 +242,7 @@ def _manifest(dataset_version: str) -> pl.DataFrame:
     """Files of one dataset version: process, file, n_events, dataset_version, full path."""
     man = pl.read_parquet(
         files("collide2v").joinpath("data/manifest_eos.parquet").read_bytes()
-    ).with_columns(path=pl.lit(EOS_ROOT + "/") + pl.col("file"))
+    ).with_columns(path=pl.lit(DATA_ROOT + "/") + pl.col("file"))
     if dataset_version not in (versions := man["dataset_version"].unique().sort()):
         raise ValueError(
             f"unknown dataset_version {dataset_version!r}; available: {list(versions)}"
@@ -261,9 +264,9 @@ def _xsec() -> pl.DataFrame:
 def _schema(dataset_version: str) -> pl.Schema:
     """Schema of a dataset version, from one file (one footer read); all its files share it."""
     man = _manifest(dataset_version)
-    if not os.access(EOS_ROOT, os.R_OK):
+    if not os.access(DATA_ROOT, os.R_OK):
         raise FileNotFoundError(
-            f"cannot read {EOS_ROOT}: needs the CERN EOS mount and read access to the "
+            f"cannot read {DATA_ROOT}: needs the CERN EOS mount and read access to the "
             "foundational-model-dataset project"
         )
     return pl.scan_parquet(man["path"][0]).collect_schema()
