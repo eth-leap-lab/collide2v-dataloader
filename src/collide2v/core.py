@@ -107,13 +107,11 @@ def scan(
     per process; the order of processes within each round of the mix is random. ``lf.head(n)``
     and ``lf.slice(n)`` therefore give disjoint, correctly mixed parts, e.g. for a
     train/test split; ``lf.slice(n)`` still reads the first n events. Separate calls to
-    `scan` can overlap. The interleave reads each process a whole file (few processes or
-    narrow columns) or a few row groups (about 1000 events each in most files) at a time and
-    the next ones in the background, so its memory grows with the number of processes and the
-    selected columns, not with the number of events (about 12 GB for 52 processes and one
-    particle collection; it warns above 64 processes x collections). When sinking, pass
-    ``row_group_size`` (e.g. 500) to ``sink_parquet``; otherwise the writer's memory grows
-    with the output.
+    `scan` can overlap. The interleave needs data from every process at once, so its memory
+    grows with the number of processes and the selected columns, not with the number of events
+    (about 11 GB for 52 processes and one particle collection); it warns above 64 processes x
+    collections. When sinking, pass ``row_group_size`` (e.g. 500) to ``sink_parquet``;
+    otherwise the writer's memory grows with the output.
 
     Events are selected at file granularity. For each process, `seed` fixes a random
     order of its files, and events are taken in that order. A larger count gives a
