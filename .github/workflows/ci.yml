@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 6 * * 1"  # Mondays: the latest Polars and PyArrow releases (no pre-releases)
 
 permissions:
   contents: read
@@ -26,13 +28,18 @@ jobs:
       matrix:
         python: ["3.11", "3.14"]
         polars: ["polars==2.2.*", "polars"]  # lowest supported and latest
+        pyarrow: ["pyarrow"]  # latest
+        include:
+          - python: "3.11"  # pyarrow 15, the lowest supported, has no wheels for 3.14
+            polars: "polars==2.2.*"
+            pyarrow: "pyarrow==15.*"
     env:
       UV_PYTHON: ${{ matrix.python }}  # overrides .python-version for every uv call
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
       - run: uv sync
-      - run: uv pip install --upgrade "${{ matrix.polars }}"
+      - run: uv pip install --upgrade "${{ matrix.polars }}" "${{ matrix.pyarrow }}"
       - run: uv run --no-sync pytest
 
   build:
