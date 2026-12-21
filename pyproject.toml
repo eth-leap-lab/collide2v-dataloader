@@ -40,6 +40,12 @@ dev = [
 bench = [
     "matplotlib>=3.10",
 ]
+docs = [
+    "myst-nb>=1.4.0",
+    "numpydoc>=1.11.0",
+    "pydata-sphinx-theme>=0.25.0",
+    "sphinx>=9.0.4",
+]
 
 [[tool.uv.index]]
 name = "testpypi"
@@ -53,6 +59,7 @@ build-backend = "uv_build"
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["docs/tutorial.ipynb"]  # a link to notebooks/tutorial.ipynb
 target-version = "py311"
 
 [tool.ruff.format]
