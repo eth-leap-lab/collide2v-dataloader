@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from functools import partial
 import math
+import os
 
 import polars as pl
 from polars.io.plugins import register_io_source
@@ -20,7 +21,8 @@ import pyarrow.parquet as pq
 STEP = 1000
 BATCH_BYTES = 8 * 2**20  # later batches hold about this much, so narrow rows come in long batches
 WINDOW = 1_000_000  # about this many events of the order are built at a time
-READ_BYTES = 2**30  # the reads of all processes at one time hold about this much, decoded
+# the reads of all processes at one time hold about this much, decoded (COLLIDE2V_READ_BYTES)
+READ_BYTES = int(os.environ.get("COLLIDE2V_READ_BYTES", 2**30))
 FILE_BYTES = 2**30  # read whole files with Polars while one file per process holds at most this
 PAGE_BYTES = 2**20  # read size per column when only the first rows of a row group are needed
 WAIT = 0.2  # seconds; the source yields an empty batch this often while it waits for a read

@@ -75,7 +75,7 @@ def _synthetic(
     dataset: pl.DataFrame, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     monkeypatch.setattr(_interleave, "FILE_BYTES", request.param)  # every test with both readers
-    monkeypatch.setattr(core, "EOS_ROOT", str(Path(dataset["path"][0]).parent.parent))
+    monkeypatch.setattr(core, "DATA_ROOT", str(Path(dataset["path"][0]).parent.parent))
     monkeypatch.setattr(core, "_manifest", lambda v: dataset.filter(dataset_version=v))
     monkeypatch.setattr(_interleave, "STEP", 7)  # several batches and refills per scan
     monkeypatch.setattr(_interleave, "BATCH_BYTES", 0)  # every batch has STEP rows

@@ -40,7 +40,7 @@ def pools(process: str) -> dict[str, list[str]]:
     import polars as pl
     import pyarrow.parquet as pq
 
-    from collide2v.core import EOS_ROOT, _manifest
+    from collide2v.core import DATA_ROOT, _manifest
 
     files = (
         _manifest(VERSION)
@@ -54,7 +54,7 @@ def pools(process: str) -> dict[str, list[str]]:
         for name, k in LAYOUTS.items()
     }
     if not all(out.values()):
-        raise SystemExit(f"{process} has no files with both layouts under {EOS_ROOT}")
+        raise SystemExit(f"{process} has no files with both layouts under {DATA_ROOT}")
     cache.write_text(json.dumps(out))
     return out
 
