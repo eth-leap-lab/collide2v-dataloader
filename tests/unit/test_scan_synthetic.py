@@ -14,6 +14,7 @@ import pickle
 import signal
 import threading
 import time
+import warnings
 
 import polars as pl
 from polars.testing import assert_frame_equal
@@ -429,3 +430,23 @@ def test_ctrl_c_raises_while_reads_are_slow(monkeypatch: pytest.MonkeyPatch, con
     lf = core.scan(n_events=120)
     for _ in range(20):
         assert _seconds_to_interrupt(consume, lf) < 1
+
+
+@pytest.mark.parametrize(
+    ("collections", "interleave", "warns"),
+    [
+        (["Event", "L1T_MET"], True, False),
+        (["Event", "L1T_MET", "Vertex"], True, True),
+        (None, True, True),
+        (None, False, False),
+    ],
+)
+def test_memory_warning_above_processes_times_collections(
+    monkeypatch: pytest.MonkeyPatch, collections: list[str] | None, interleave: bool, warns: bool
+) -> None:
+    """4 processes x 2 collections are at the threshold (8), x 3 and x all 5 are above it."""
+    monkeypatch.setattr(core, "MEMORY_WARN", 8)
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        core.scan(n_events=40, collections=collections, interleave=interleave)
+    assert any("a lot of memory" in str(w.message) for w in seen) == warns
