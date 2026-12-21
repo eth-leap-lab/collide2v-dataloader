@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0a2 (unreleased)
+## 0.1.0a2
 
 This release makes mixing many processes much lighter on memory and faster to start, and adds
 helpers that turn particle collections into fixed-size arrays. Outputs are identical to 0.1.0a1:

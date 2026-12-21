@@ -1,6 +1,6 @@
 [project]
 name = "collide2v"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Polars-native loader for the COLLIDE-2V dataset"
 readme = "README.md"
 license = "MIT"
