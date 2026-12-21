@@ -15,15 +15,14 @@ This repo provides `collide2v`, a small Python package to select, mix and stream
 - **Stream** the result: you get a lazy [Polars](https://pola.rs) query, so you can collect it in
   memory, iterate over batches or write it to disk. Only the files, row groups and columns you
   need are read.
-- **Deterministic**: the same arguments and seed give the same events in the same order (not yet
-  guaranteed across releases or data updates).
+- **Deterministic**: the same arguments and seed give the same events in the same order.
 - **Pin** the dataset version (default `collide2v_v2.0`).
 
 ## Install
 
-Needs Python ≥ 3.11; the dependencies are `polars>=2.2`, `pyarrow>=15` (to read the files row
-group by row group) and `cloudpickle` (so that a scan can be pickled, e.g. for `spawn` workers). Reading the data needs the CERN EOS
-mount and read access to the `foundational-model-dataset` project (without it only
+Needs Python ≥ 3.11; the dependencies are `polars>=2.2`, `pyarrow>=15` and
+`cloudpickle` (so that a scan can be pickled, e.g. for `spawn` workers). Reading the data needs
+the CERN EOS mount and read access to the `foundational-model-dataset` project (without it only
 `list_processes` works).
 
 For now the package is on TestPyPI only:
@@ -64,7 +63,9 @@ lf.sink_parquet(                                   # sharded
 )
 ```
 
-All arguments are described in `help(collide2v.scan)`.
+All arguments are described in `help(collide2v.scan)`. Cuts go after `scan`, e.g.
+`lf.filter(pl.col("n_L1T_JetPuppiAK4") >= 2)`: the counts and the mix then refer to events before
+the cut, so each process keeps its share times its efficiency.
 [`notebooks/tutorial.ipynb`](https://github.com/eth-leap-lab/collide2v-dataloader/blob/main/notebooks/tutorial.ipynb) shows more usage: train/test splits,
 padding to fixed-size arrays and custom object selections.
 
@@ -72,7 +73,7 @@ padding to fixed-size arrays and custom object selections.
 
 Data is read from the CERN EOS mount,
 `/eos/project/f/foundational-model-dataset/samples/production_final`. Reading from Hugging Face
-is planned.
+will be supported once the dataset is available there.
 
 ## Caveats
 
@@ -86,30 +87,26 @@ is planned.
 - **Truncation and `ConstituentsIdx`.** Truncating a particle collection with
   `max_entries_per_event` invalidates jet `ConstituentsIdx` entries ≥ N, because they point to
   dropped particles. `fUniqueID`-based `Constituents` stay valid.
-- **Memory of the interleave.** To interleave the processes, `scan` reads each process in the
-  background, one read ahead. If a file of every process holds at most 1 GB of the selected
-  columns (uncompressed), as for one collection of up to about seven processes or scalar
-  columns, it reads whole files with Polars. Otherwise it reads a few row groups at a time with
-  PyArrow (about 1000 events each in most files; together about 1 GB decoded, and at least one
-  row group per process). Memory therefore grows with the number of processes and the width of
-  the selected columns, not with the number of events: for untruncated `L1T_PUPPIPart`, about
-  4 GB for six processes and 12 GB for 52; 12 GB for 20k events of two processes with all
-  columns. The first batch comes once the first file of each process is read (5 to 10 s for one
-  collection of six processes) or the first row group (about 5 s for all 52, about 20 s for
-  all columns). If you do not need mixed batches, `scan(..., interleave=False)` returns the
-  processes one after another; its prefixes are not mixed, so do not split it with
-  `head`/`slice`.
-- **Speed.** Cold reads from EOS, medians on a quiet 124-core machine: one collection, six
-  processes, 100k events, about 13 s; all 52 processes, 520k events, about 25 s (0.1.0a1:
-  80 s); all columns of two processes, 20k events, about 45 s. `head(n)` reads only the row
-  groups it needs. EOS timings vary by 2 to 3x from run to run.
-- **Worker processes.** Polars hangs in a child process that is forked after the parent has used
-  Polars, which `scan` already does. Start DataLoader or `multiprocessing` workers with `spawn`
-  or `forkserver` and build the scan inside the worker.
+- **Memory of the interleave.** Mixed batches need data from every process at the same time, so
+  memory grows with the number of processes and the width of the selected columns, not with the
+  number of events. One particle collection such as untruncated `L1T_PUPPIPart` over all 52
+  processes takes about 11 GB. `scan` warns when many processes x collections are interleaved.
+  Then use fewer processes or collections, truncate with `max_entries_per_event` if it applies,
+  or use `scan(..., interleave=False)` if you do not need mixed batches. Its prefixes are not
+  mixed, so do not split it with `head`/`slice`.
+- **Processes stored as one 10,000-event row group per file.** The 13 processes `HH_4b`,
+  `HH_bbWW`, `HH_bbZZ`, `HH_bbgammagamma`, `HH_bbtautau`, `VBFHWW`, `VBFHZZ`, `VBFHbb`,
+  `VBFHcc`, `VBFHgammagamma`, `VBFHgluglu`, `VBFHtautau`, `VH_incl` and some files of
+  `WJetsToLNu_13TeV-madgraphMLM-pythia8` use more memory per process than the others: about
+  0.6 GB for one particle collection and 6.8 GB with all columns. A rewrite with 1000-event row
+  groups would fix this.
+- **Ctrl-C.** Ctrl-C stops a scan within about a second, also before the first batch. The process
+  can take several more seconds to exit while reads already started finish. With `collect()`,
+  Polars raises a second `KeyboardInterrupt` while the first is handled, so you see two
+  tracebacks. If your code installs its own SIGINT handler after importing Polars (some notebook
+  or training tools do), Polars may notice Ctrl-C only late or not at all.
 - **Sinks need `row_group_size`.** Pass a `row_group_size` (e.g. 500) to `sink_parquet`: without
   it the writer's memory grows with the output, even with `interleave=False`.
-- **`L1T_PUPPIPart` has a fixed length.** In v2.0 every event stores exactly 1000 candidates,
-  including those PUPPI rejected (`PuppiW` = 0), so `n_L1T_PUPPIPart` is always 1000.
 - **`Event_Number` is not unique.** It repeats across files of the same process, so do not use it
   to identify or deduplicate events.
 
