@@ -447,6 +447,8 @@ bench = [
     { name = "matplotlib" },
 ]
 dev = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "ruff" },
@@ -465,6 +467,7 @@ provides-extras = ["notebooks"]
 [package.metadata.requires-dev]
 bench = [{ name = "matplotlib", specifier = ">=3.10" }]
 dev = [
+    { name = "numpy", specifier = ">=1.26" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=9" },
     { name = "ruff", specifier = ">=0.17.7" },
